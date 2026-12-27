@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """GitHub 雷达 · 数据抓取。
 
-抓几路 X（全站中文高赞 + 每个开启的博主 + 短链补漏 + 可选的 Grok 补漏），把推文里的 t.co 短链跟跳转还原成
-github.com/<owner>/<repo>，按仓库去重合并推文；仓库信息走 `gh api`，中文一句话/3 条要点/
-分类走 AI（aux_ai，已有的仓库不重复调模型）。
+默认抓 6 个网页来源（Hacker News、V2EX、阮一峰周刊、HelloGitHub、GitHub 日榜、GitHub 周榜），
+X 和 Grok 可选、默认关，都可在 config.json 的 sources 里逐个开关。
 
-X 是可选来源，默认关（config.json 的 sources.x）。关着时这一半没有新数据，只跑羊毛雷达。
+把推文里的 t.co 短链和网页里的链接还原成 github.com/<owner>/<repo>，按仓库去重合并推荐；
+仓库信息优先走 `gh api`，没装或没登录 gh 时自动走 GitHub 公开接口（限流时说清下一步，不报错退出）；
+中文一句话/3 条要点/分类走 AI（aux_ai，已有的仓库不重复调模型；没填 AI 接口时直接显示仓库原介绍）。
 
 产物：public/data.json（原子替换）；缓存：data/cache/*.json（t.co / 仓库 / 作者 / AI 结果）。
 只用标准库。
@@ -13,11 +14,13 @@ X 是可选来源，默认关（config.json 的 sources.x）。关着时这一�
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -28,16 +31,17 @@ from pathlib import Path
 import radar_config
 
 HERE = Path(__file__).resolve().parent
-PUBLIC = HERE / "public"
-DATA = HERE / "data"
+PUBLIC = Path(os.environ.get("GH_RADAR_PUBLIC") or HERE / "public")
+DATA = Path(os.environ.get("GH_RADAR_DATA") or HERE / "data")
 CACHE = DATA / "cache"
 CONFIG = radar_config.CONFIG_FILE
 STATE = DATA / "state.json"
-OUT = PUBLIC / "data.json"
+OUT = Path(os.environ.get("GH_RADAR_DATA_JSON") or PUBLIC / "data.json")
 MEDIA = PUBLIC / "media"
 # 同一时刻只跑一轮：开跑写、收尾（含异常/中断）删；server.py 的 POST /api/refresh 认这个锁
 LOCK = DATA / "fetch.lock"
 STALE_SEC = 45 * 60   # 超过这个时长的锁当成上一轮被 kill -9 留下的
+GH = os.environ.get("GH_RADAR_GH") or "gh"
 
 TZ = radar_config.TZ   # 「今天」「截止日」按哪个时区算，见 config.json 的 utc_offset_hours
 CATEGORIES = ("AI 工具", "效率", "开发", "游戏", "苹果", "其他")
@@ -55,10 +59,21 @@ RESERVED_OWNERS = {
     "enterprise", "solutions", "resources", "community", "education", "mobile",
     "codespaces", "copilot", "home", "orgs", "account", "sessions", "stars",
     "watching", "issues", "pulls", "gist", "git-guides", "site-policy", "legal",
+    "user-attachments",
 }
 RESERVED_REPOS = {"issues", "pulls", "releases", "tree", "blob", "raw", "wiki", "settings"}
 
-UA = str(radar_config.get("user_agent") or "gh-radar/1.0")
+UA = str(radar_config.get("user_agent") or "repo-deal-radar/1.0")
+
+# GitHub 雷达的 6 个网页来源（顺序有意义：榜单放后面，跳过已被其他来源或缓存收过的仓库）
+WEB_SOURCES: tuple[tuple[str, str], ...] = (
+    ("github-hn", "Hacker News"),
+    ("github-v2ex", "V2EX"),
+    ("ruanyf-weekly", "阮一峰周刊"),
+    ("hellogithub", "HelloGitHub"),
+    ("github-trending-daily", "GitHub 日榜"),
+    ("github-trending-weekly", "GitHub 周榜"),
+)
 
 # X 抓取靠用户自备的命令行工具，本仓库不带。要支持的子命令和输出格式见 README「X 来源」
 X_CMD = [str(c) for c in radar_config.get("x.command") or []]
@@ -151,6 +166,21 @@ def x_on() -> bool:
     return radar_config.source_on("x") and bool(X_CMD)
 
 
+def grok_on() -> bool:
+    """Grok 补漏开了、也配了命令（还要开着 X，因为要靠 X 命令读原推）。"""
+    return x_on() and radar_config.source_on("grok") and bool(GROK_CMD)
+
+
+def web_sources_on() -> bool:
+    """config.json 里至少开了一个 GitHub 网页来源。"""
+    return any(radar_config.source_on(key) for key, _ in WEB_SOURCES)
+
+
+def github_on() -> bool:
+    """GitHub 雷达至少有一个来源开着。"""
+    return x_on() or web_sources_on()
+
+
 def search_tweets(query: str, count: int = 40, pages: int = 2,
                   failures: list[str] | None = None) -> list[dict]:
     cmd = [*X_CMD, "search", query, "--type", "top", "--format", "json",
@@ -168,12 +198,16 @@ def search_tweets(query: str, count: int = 40, pages: int = 2,
     return [it for it in (items or []) if isinstance(it, dict) and it.get("id")]
 
 
-def grok_search_tweets(failures: list[str]) -> list[dict]:
-    """第三路（可选）：问 Grok 拿推文链接，再逐条读原推。每轮只调 1 次，失败不中断。"""
-    if not GROK_CMD:
+def grok_search_tweets(failures: list[str], question: str = GROK_QUESTION) -> list[dict]:
+    """第三路（可选，默认关）：问 Grok 拿推文链接，再逐条读原推。每轮只调 1 次，失败不中断。"""
+    if not grok_on():
         return []
     try:
-        data = run_json([*GROK_CMD, GROK_QUESTION, "--json", "--timeout", "180"], timeout=220)
+        DATA.mkdir(parents=True, exist_ok=True)
+        # 独立启动两个脚本时也串行使用 Grok，进程结束自动释放。
+        with (DATA / "grok.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            data = run_json([*GROK_CMD, question, "--json", "--timeout", "180"], timeout=280)
     except Exception as exc:  # noqa: BLE001
         log(f"Grok 路失败: {str(exc)[:160]}")
         failures.append("grok")
@@ -181,6 +215,9 @@ def grok_search_tweets(failures: list[str]) -> list[dict]:
     if not isinstance(data, dict) or not data.get("ok"):
         why = (data.get("error") if isinstance(data, dict) else None) or "未知原因"
         log(f"Grok 路没成功: {str(why)[:160]}")
+        failures.append("grok")
+        return []
+    if not isinstance(data.get("status_links"), list):
         failures.append("grok")
         return []
     links = [str(l.get("url") or "") for l in (data.get("status_links") or [])
@@ -195,19 +232,27 @@ def grok_search_tweets(failures: list[str]) -> list[dict]:
     for sid in ids[:15]:  # 逐条读原推，别把轮次拖太长
         try:
             d = run_json([*X_CMD, "tweet", sid, "--format", "json"], timeout=45)
+            if not isinstance(d, dict) or not isinstance(d.get("text"), str) or not d["text"]:
+                raise ValueError("原推正文缺失")
+            if not isinstance(d.get("user") or {}, dict):
+                raise ValueError("原推格式不完整")
+            likes = int(d.get("likeCount") or 0)
         except Exception as exc:  # noqa: BLE001 —— 单条失败不影响其余
+            if "grok" not in failures:
+                failures.append("grok")
             log(f"读推文 {sid} 失败: {str(exc)[:100]}")
             continue
         user = d.get("user") or {}
         out.append({
             "id": str(d.get("id") or sid),
             "text": d.get("text") or "",
-            "likeCount": int(d.get("likeCount") or 0),
+            "likeCount": likes,
             "createdAt": d.get("createdAt") or "",
             "user": {"screenName": user.get("screenName") or "",
+                     "name": user.get("name") or "",
                      "restId": user.get("restId") or user.get("id") or ""},
         })
-    if not out:
+    if not out and "grok" not in failures:
         failures.append("grok")
     return out
 
@@ -336,12 +381,19 @@ def repo_from_url(url: str) -> str | None:
 
 # ---------------------------------------------------------------- 仓库信息
 
-def gh_repo(full: str) -> dict | None:
-    try:
-        d = run_json(["gh", "api", f"repos/{full}"], timeout=45)
-    except Exception as exc:  # noqa: BLE001
-        log(f"gh api 失败 {full}: {str(exc)[:120]}")
-        return None
+_GH_LOCK = threading.Lock()
+_GH_STATE: dict = {"use_public": False, "rate_limited": False, "rate_limit_msg": ""}
+
+
+def reset_gh_state() -> None:
+    """新一轮抓取前重置 GitHub API 状态（gh 降级/限流标记只管当前轮）。"""
+    with _GH_LOCK:
+        _GH_STATE["use_public"] = False
+        _GH_STATE["rate_limited"] = False
+        _GH_STATE["rate_limit_msg"] = ""
+
+
+def _format_repo(d) -> dict | None:
     if not isinstance(d, dict) or not d.get("full_name"):
         return None
     return {
@@ -353,6 +405,114 @@ def gh_repo(full: str) -> dict | None:
         "pushed_at": d.get("pushed_at") or "",
         "archived": bool(d.get("archived")),
     }
+
+
+def _switch_to_public(reason: str) -> None:
+    first = False
+    with _GH_LOCK:
+        if not _GH_STATE["use_public"]:
+            _GH_STATE["use_public"] = True
+            first = True
+    if first:
+        has_tok = bool((os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip())
+        quota = "带令牌每小时 5000 次" if has_tok else "未登录每小时 60 次"
+        log(f"{reason}，改走 GitHub 公开接口（{quota}）")
+
+
+def _mark_rate_limited(msg: str) -> None:
+    first = False
+    with _GH_LOCK:
+        if not _GH_STATE["rate_limited"]:
+            _GH_STATE["rate_limited"] = True
+            _GH_STATE["rate_limit_msg"] = msg
+            first = True
+    if first:
+        log(msg)
+
+
+def _rate_limit_hint(reset_epoch: str = "", via_gh: bool = False) -> str:
+    when = ""
+    if reset_epoch and reset_epoch.isdigit():
+        try:
+            when = f"，预计 {datetime.fromtimestamp(int(reset_epoch), TZ):%H:%M} 恢复"
+        except (OSError, OverflowError, ValueError):
+            when = ""
+    if via_gh:
+        return (f"GitHub 接口触发限流{when}。剩余未缓存仓库本轮先跳过，已抓到的照常保存。"
+                "下一步：等限流恢复后再跑一次")
+    return (f"GitHub 公开接口触发限流（未登录每小时 60 次{when}）。剩余未缓存仓库本轮先跳过，已抓到的照常保存。"
+            "下一步：① 等恢复后再跑一次（会自动复用缓存接着补齐）；"
+            "② 安装 GitHub CLI（https://cli.github.com）并运行 gh auth login（每小时 5000 次）；"
+            "③ 或在环境变量设置 GITHUB_TOKEN")
+
+
+def _public_gh_repo(full: str) -> dict | None:
+    url = f"https://api.github.com/repos/{full}"
+    headers = {"User-Agent": UA, "Accept": "application/vnd.github+json"}
+    tok = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    if tok:
+        headers["Authorization"] = f"Bearer {tok}"
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            d = json.loads(resp.read().decode("utf-8"))
+        return _format_repo(d)
+    except urllib.error.HTTPError as exc:
+        raw = ""
+        try:
+            raw = exc.read(1000).decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            pass
+        rem = (exc.headers.get("X-RateLimit-Remaining") or "").strip() if exc.headers else ""
+        reset = (exc.headers.get("X-RateLimit-Reset") or "").strip() if exc.headers else ""
+        if exc.code == 429 or (exc.code == 403 and (rem == "0" or "rate limit" in raw.lower())):
+            _mark_rate_limited(_rate_limit_hint(reset, via_gh=bool(tok)))
+            return None
+        if exc.code != 404:
+            log(f"GitHub 公开接口失败 {full}: HTTP {exc.code}")
+        return None
+    except Exception as exc:  # noqa: BLE001
+        log(f"GitHub 公开接口失败 {full}: {str(exc)[:120]}")
+        return None
+
+
+def gh_repo(full: str) -> dict | None:
+    """查仓库元数据：优先 `gh api`，没装或没登录 gh 时自动走 GitHub 公开接口，限流不报错退出。"""
+    with _GH_LOCK:
+        if _GH_STATE["rate_limited"]:
+            return None
+        use_public = _GH_STATE["use_public"]
+    if use_public:
+        return _public_gh_repo(full)
+    try:
+        proc = subprocess.run([GH, "api", f"repos/{full}"], capture_output=True, text=True, timeout=45)
+    except FileNotFoundError:
+        _switch_to_public("没装 GitHub CLI（gh）")
+        return _public_gh_repo(full)
+    except Exception as exc:  # noqa: BLE001
+        log(f"gh api 失败 {full}: {str(exc)[:120]}")
+        return None
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        low = err.lower()
+        if (proc.returncode == 4 or "gh auth login" in low or "not logged" in low
+                or "http 401" in low or "authentication" in low or "to get started with github cli" in low):
+            _switch_to_public("GitHub CLI（gh）未登录或登录过期")
+            return _public_gh_repo(full)
+        if "rate limit" in low or "http 429" in low or ("http 403" in low and "limit" in low):
+            _mark_rate_limited(_rate_limit_hint(via_gh=True))
+            return None
+        log(f"gh api 失败 {full}: {err[:120]}")
+        return None
+    try:
+        out = proc.stdout
+        start = out.find("{")
+        if start < 0:
+            return None
+        d = json.loads(out[start:])
+    except ValueError:
+        return None
+    return _format_repo(d)
 
 
 def og_image(full: str) -> str:
@@ -538,7 +698,7 @@ def ai_ready() -> bool:
 def ai_chat(prompt: str, timeout: int = 180, extra: dict | None = None) -> str:
     """用 AI 问一段文字，返回原文（可能不是 JSON）。失败抛异常给调用方兜底。"""
     aux_ai = _aux_ai()
-    r = aux_ai.chat("gh-radar", "text",
+    r = aux_ai.chat("repo-deal-radar", "text",
                     [{"role": "user", "content": prompt}],
                     timeout=timeout, extra=extra)
     return str(r.get("text") or "").strip()
@@ -598,12 +758,13 @@ def guess_category(info: dict) -> str:
 
 
 def fallback_summary(info: dict, tweets: list[dict]) -> str:
-    desc = (info.get("gh_desc") or "").strip()
+    desc = " ".join((info.get("gh_desc") or "").split())
     if desc:
-        return desc if len(desc) <= 60 else desc[:58].rstrip() + "…"
-    text = re.sub(r"https?://\S+", "", tweets[0].get("text", "")).strip()
+        return desc if len(desc) <= 140 else desc[:138].rstrip() + "…"
+    first_text = next((str(t.get("text") or "") for t in (tweets or []) if isinstance(t, dict) and t.get("text")), "")
+    text = re.sub(r"https?://\S+", "", first_text).strip()
     text = re.sub(r"\s+", " ", text)
-    return text[:60] or info.get("repo", "")
+    return text[:80] or info.get("repo", "")
 
 
 def build_enrich_queue(new_infos: list[dict], tweets_by_repo: dict, cache: dict) -> None:
@@ -619,7 +780,7 @@ def build_enrich_queue(new_infos: list[dict], tweets_by_repo: dict, cache: dict)
                 "github_description": info.get("gh_desc", ""),
                 "language": info.get("language", ""),
                 "stars": info.get("stars", 0),
-                "tweets": [t.get("text", "")[:400] for t in tw[:2]],
+                "tweets": [t.get("text", "")[:400] for t in tw if t.get("text")][:2],
             })
         log(f"AI 摘要第 {i // batch_size + 1} 批：{', '.join(x['repo'] for x in chunk)}")
         got = ai_enrich(payload)
@@ -664,11 +825,13 @@ def main() -> int:
     except OSError as err:
         log(f"写锁失败（不拦着继续）：{err}")
     rc = 0
+    github_ran = False
     try:
-        if x_on():
+        if github_on():
+            github_ran = True
             rc = fetch_round()
         else:
-            log("X 来源没开（config.json 的 sources.x 和 x.command），GitHub 雷达这轮不抓，原有数据不动。默认就是关的，不是出错")
+            log("GitHub 雷达的来源全关着（config.json 的 sources），这一轮不抓，原有数据不动")
     finally:
         try:
             LOCK.unlink()
@@ -677,14 +840,132 @@ def main() -> int:
     # 羊毛雷达跟着收尾跑，失败只记日志，不影响 GitHub 这边
     try:
         import fetch_deals
-        rc = fetch_deals.main() or rc
+        rc = fetch_deals.main(from_fetch=github_ran) or rc
     except Exception as exc:  # noqa: BLE001
         log(f"羊毛雷达这轮失败（不影响 GitHub）：{str(exc)[:200]}")
     return rc
 
 
+# ---------------------------------------------------------------- 网页来源
+
+def web_repos(text: str):
+    for match in re.finditer(r"https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", text, re.I):
+        repo = repo_from_url("github.com/" + match[0].split("/", 3)[3].rstrip("."))
+        if repo:
+            yield repo
+
+
+def trending(web, ctx, period: str):
+    url = f"https://github.com/trending?since={period}"
+    page = web.fetch_page(ctx, url)
+    paths = re.findall(r"""<h2\b[^>]*>\s*<a\b[^>]*\bhref=["'](/[^/"']+/[^/"']+)["']""", page, re.I)
+    if not paths:
+        raise web.SourceError("热榜格式变化")
+    for path in paths:
+        for repo in web_repos("https://github.com" + path):
+            yield repo, url, None
+
+
+def hn_projects(web):
+    for oid, hit in web.hn_stories(["github.com"], "points>=20", url_only=True).items():
+        link = hit.get("url") or ""
+        if not re.match(r"^https?://github\.com/", link, re.I) or int(hit.get("points") or 0) < 20:
+            continue
+        for repo in web_repos(link.split("?", 1)[0].split("#", 1)[0]):
+            yield repo, f"https://news.ycombinator.com/item?id={oid}", hit.get("created_at_i")
+
+
+def v2ex_projects(web):
+    for tid, row in web.v2ex_topics(["https://www.v2ex.com/api/topics/show.json?node_name=create"]).items():
+        if (row.get("node") or {}).get("name", "create") != "create":
+            continue
+        for repo in web_repos("\n".join(row.get(k) or "" for k in ("title", "content", "content_rendered"))):
+            yield repo, f"https://www.v2ex.com/t/{tid}", row.get("created")
+
+
+def magazine_projects(web, ctx, slug: str, pattern: str, count: int):
+    base = f"https://raw.githubusercontent.com/{slug}/master/"
+    index = web.fetch_page(ctx, base + "README.md")
+    paths = sorted(set(re.findall(pattern, index)), key=lambda p: int(re.search(r"\d+", p)[0]),
+                   reverse=True)[:count]
+    incomplete = len(paths) < count
+    for path in paths:
+        try:
+            page = web.fetch_page(ctx, base + path)
+        except web.SourceError:
+            incomplete = True
+            continue
+        repos = [repo for repo in web_repos(page) if repo.lower() != slug.lower()]
+        if not repos:
+            incomplete = True
+        for repo in repos:
+            yield repo, f"https://github.com/{slug}/blob/master/{path}", None
+    if incomplete:
+        raise web.SourceError("期刊未抓全")
+
+
+def add_web_projects(by_repo, prev, repo_cache, failures):
+    import fetch_deals as web
+
+    ctx = web.Ctx({}, {})
+    collectors = {
+        "github-hn": lambda: hn_projects(web),
+        "github-v2ex": lambda: v2ex_projects(web),
+        "ruanyf-weekly": lambda: magazine_projects(web, ctx, "ruanyf/weekly", r"docs/issue-\d+\.md", 2),
+        "hellogithub": lambda: magazine_projects(web, ctx, "521xueweihan/HelloGitHub", r"content/HelloGitHub\d+\.md", 1),
+        "github-trending-daily": lambda: trending(web, ctx, "daily"),
+        "github-trending-weekly": lambda: trending(web, ctx, "weekly"),
+    }
+    old = {it["repo"].lower(): it for it in prev.get("items", []) if isinstance(it, dict) and it.get("repo")}
+    now = datetime.now(timezone.utc)
+    for cfg_key, name in WEB_SOURCES:
+        if not radar_config.source_on(cfg_key):
+            continue
+        collect = collectors[cfg_key]
+        found, accepted = set(), 0
+        try:
+            for repo, url, stamp in collect():
+                key = repo.lower()
+                if key in found:
+                    continue
+                found.add(key)
+                if accepted >= 30:
+                    continue
+                canonical = (repo_cache.get(key, {}).get("info") or {}).get("repo", key).lower()
+                if name.startswith("GitHub ") and (
+                    key in old or key in repo_cache or key in by_repo
+                    or canonical in old or canonical in repo_cache or canonical in by_repo
+                ):
+                    continue
+                # 无发帖时间的榜单/期刊保留首次发现时间，重复抓取不顶帖。
+                uid = f"web:{url}"
+                prev_item = old.get(canonical) or old.get(key) or {}
+                previous = next((t for t in prev_item.get("tweets", []) if t.get("id") == uid), None)
+                at = now
+                if stamp:
+                    try:
+                        at = datetime.fromtimestamp(int(stamp), timezone.utc)
+                    except (TypeError, ValueError, OSError, OverflowError):
+                        at = now
+                if previous and previous.get("at"):
+                    try:
+                        at = datetime.fromisoformat(str(previous["at"]).replace("Z", "+00:00"))
+                    except ValueError:
+                        pass
+                by_repo.setdefault(key, []).append({
+                    "repo_hint": repo, "id": uid, "source": name, "url": url,
+                    "at": iso(at), "_sort": at.timestamp(),
+                })
+                accepted += 1
+        except Exception as exc:  # noqa: BLE001 —— 单源失败其余照常
+            failures.append(name)
+            log(f"{name} 未抓全：{type(exc).__name__}")
+        log(f"{name} 命中 {len(found)} 个仓库，收录候选 {accepted} 个")
+
+
 def fetch_round() -> int:
     started = time.monotonic()
+    reset_gh_state()
     settings = load_settings()
     PUBLIC.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -697,75 +978,81 @@ def fetch_round() -> int:
     min_faves = int(settings.get("min_faves") or 0)
     lang = str(settings.get("language") or "zh").strip()
 
-    # 全站搜索全收，不带 min_faves：设置里那个值是页面上的显示门槛（低于它的不显示），
-    # 不参与抓取。短链那一路自己带 200 赞下限（见 shortlink_search_tweets）。
-    queries: list[tuple[str, int]] = []
-    q = "url:github.com"
-    if lang and lang != "all":
-        q += f" lang:{lang}"
-    queries.append((q, 2))
-    for b in settings.get("bloggers") or []:
-        handle = str(b.get("handle") or "").strip().lstrip("@")
-        if handle and b.get("enabled", True):
-            queries.append((f"from:{handle} url:github.com", 1))
-
     tweets: dict[str, dict] = {}
     failures: list[str] = []
-    for query, pages in queries:
-        log(f"搜索：{query}")
-        for tw in search_tweets(query, count=40, pages=pages, failures=failures):
-            tweets.setdefault(str(tw["id"]), tw)
-    # 第三路：Grok 补漏
-    log("Grok 补漏搜索")
-    for tw in grok_search_tweets(failures):
-        tweets.setdefault(str(tw["id"]), tw)
-    # 第四路：链接藏在短链/作者回复里的高赞推文
-    log("短链补漏搜索")
-    for tw in shortlink_search_tweets(min_faves, tco_cache, failures):
-        tid = str(tw["id"])
-        if tid in tweets:  # 前几路已收过：把补到的 github 链接并进旧正文，别丢归并线索
-            for m in GH_RE.finditer(tw["text"]):
-                if m.group(0) not in tweets[tid]["text"]:
-                    tweets[tid]["text"] += " " + m.group(0)
-        else:
-            tweets[tid] = tw
-    log(f"去重后 {len(tweets)} 条推文")
-
-    # t.co 跟跳转
-    all_links: list[str] = []
-    for tw in tweets.values():
-        all_links += TCO_RE.findall(tw.get("text") or "")
-    resolved = resolve_links(all_links, tco_cache)
-    write_json(CACHE / "tco.json", {k: v for k, v in tco_cache.items() if v})
-
-    # 按仓库归并推文
     by_repo: dict[str, list[dict]] = {}
-    for tw in tweets.values():
-        text = tw.get("text") or ""
-        repos: list[str] = []
-        for link in TCO_RE.findall(text):
-            r = repo_from_url(resolved.get(link, ""))
-            if r and r.lower() not in [x.lower() for x in repos]:
-                repos.append(r)
-        if not repos:  # 推文里直接写 github.com/... 的情况
-            for m in GH_RE.finditer(text):
-                r = repo_from_url(m.group(0))
+
+    if x_on():
+        # 全站搜索全收，不带 min_faves：设置里那个值是页面上的显示门槛（低于它的不显示），
+        # 不参与抓取。短链那一路自己带 200 赞下限（见 shortlink_search_tweets）。
+        queries: list[tuple[str, int]] = []
+        q = "url:github.com"
+        if lang and lang != "all":
+            q += f" lang:{lang}"
+        queries.append((q, 2))
+        for b in settings.get("bloggers") or []:
+            handle = str(b.get("handle") or "").strip().lstrip("@")
+            if handle and b.get("enabled", True):
+                queries.append((f"from:{handle} url:github.com", 1))
+
+        for query, pages in queries:
+            log(f"搜索：{query}")
+            for tw in search_tweets(query, count=40, pages=pages, failures=failures):
+                tweets.setdefault(str(tw["id"]), tw)
+        # 第三路：Grok 补漏（默认关）
+        if grok_on():
+            log("Grok 补漏搜索")
+            for tw in grok_search_tweets(failures):
+                tweets.setdefault(str(tw["id"]), tw)
+        # 第四路：链接藏在短链/作者回复里的高赞推文
+        log("短链补漏搜索")
+        for tw in shortlink_search_tweets(min_faves, tco_cache, failures):
+            tid = str(tw["id"])
+            if tid in tweets:  # 前几路已收过：把补到的 github 链接并进旧正文，别丢归并线索
+                for m in GH_RE.finditer(tw["text"]):
+                    if m.group(0) not in tweets[tid]["text"]:
+                        tweets[tid]["text"] += " " + m.group(0)
+            else:
+                tweets[tid] = tw
+        log(f"去重后 {len(tweets)} 条推文")
+
+        # t.co 跟跳转
+        all_links: list[str] = []
+        for tw in tweets.values():
+            all_links += TCO_RE.findall(tw.get("text") or "")
+        resolved = resolve_links(all_links, tco_cache)
+        write_json(CACHE / "tco.json", {k: v for k, v in tco_cache.items() if v})
+
+        # 按仓库归并推文
+        for tw in tweets.values():
+            text = tw.get("text") or ""
+            repos: list[str] = []
+            for link in TCO_RE.findall(text):
+                r = repo_from_url(resolved.get(link, ""))
                 if r and r.lower() not in [x.lower() for x in repos]:
                     repos.append(r)
-        likes = int(tw.get("likeCount") or 0)
-        at = parse_tw_date(tw.get("createdAt") or "")
-        for repo in repos:
-            by_repo.setdefault(repo.lower(), []).append({
-                "repo_hint": repo,
-                "id": str(tw["id"]),
-                "text": text,
-                "likes": likes,
-                "at": iso(at) if at else "",
-                "_sort": at.timestamp() if at else 0,
-            })
-    log(f"命中 {len(by_repo)} 个仓库")
+            if not repos:  # 推文里直接写 github.com/... 的情况
+                for m in GH_RE.finditer(text):
+                    r = repo_from_url(m.group(0))
+                    if r and r.lower() not in [x.lower() for x in repos]:
+                        repos.append(r)
+            likes = int(tw.get("likeCount") or 0)
+            at = parse_tw_date(tw.get("createdAt") or "")
+            for repo in repos:
+                by_repo.setdefault(repo.lower(), []).append({
+                    "repo_hint": repo,
+                    "id": str(tw["id"]),
+                    "text": text,
+                    "likes": likes,
+                    "at": iso(at) if at else "",
+                    "_sort": at.timestamp() if at else 0,
+                })
+        log(f"X 命中 {len(by_repo)} 个仓库")
 
-    # 仓库信息（每次刷新星数，失败回落缓存）
+    prev = load_json(OUT, {}) or {}
+    add_web_projects(by_repo, prev, repo_cache, failures)
+
+    # 仓库信息（每次刷新星数，失败或限流回落缓存）
     infos: dict[str, dict] = {}
     def load_repo(item: tuple[str, list[dict]]):
         key, tws = item
@@ -778,16 +1065,47 @@ def fetch_round() -> int:
             info = cached.get("info")
         return key, info
 
+    skipped_rl = 0
     with ThreadPoolExecutor(max_workers=4) as pool:
         for key, info in pool.map(load_repo, list(by_repo.items())):
             if info:
                 infos[key] = info
+            elif _GH_STATE["rate_limited"]:
+                skipped_rl += 1
             else:
                 log(f"跳过（拿不到仓库信息）：{by_repo[key][0]['repo_hint']}")
+    if _GH_STATE["rate_limited"]:
+        if skipped_rl:
+            log(f"因限流跳过了 {skipped_rl} 个未缓存仓库，已拿到信息的 {len(infos)} 个照常保存")
+        if "GitHub API 限流" not in failures:
+            failures.append("GitHub API 限流")
+    # GitHub 会把旧地址重定向到改名后的仓库。合并别名后再查 AI 缓存、拼推荐。
+    aliases: dict[str, str] = {}
+    for old_key, entry in repo_cache.items():
+        canon = ((entry or {}).get("info") or {}).get("repo", "").lower()
+        if canon and canon != old_key:
+            aliases.setdefault(old_key, canon)
+    for key, info in list(infos.items()):
+        canonical = info["repo"].lower()
+        if canonical == key:
+            continue
+        aliases[key] = canonical
+        infos.pop(key)
+        infos.setdefault(canonical, info)
+        current = by_repo.setdefault(canonical, [])
+        seen_ids = {t["id"] for t in current}
+        for tw in by_repo.pop(key):
+            if tw["id"] not in seen_ids:
+                current.append(tw)
+                seen_ids.add(tw["id"])
+        if key in repo_cache:
+            repo_cache.setdefault(canonical, repo_cache[key])
+        if key in ai_cache and canonical not in ai_cache:
+            ai_cache[canonical] = ai_cache[key]
     write_json(CACHE / "repos.json", repo_cache)
     log(f"仓库信息 {len(infos)} 个")
 
-    # 新仓库问 AI（已有缓存的不再调模型）
+    # 新仓库问 AI（已有缓存的不再调模型；没填 AI 接口则用仓库原介绍）
     new_infos = [infos[k] for k in infos if k not in ai_cache]
     if new_infos and not ai_ready():
         log("AI 接口没配置，新仓库先用 GitHub 自带的描述")
@@ -795,28 +1113,30 @@ def fetch_round() -> int:
         tweets_by_repo = {k: sorted(v, key=lambda t: -t["_sort"]) for k, v in by_repo.items()}
         build_enrich_queue(new_infos, tweets_by_repo, ai_cache)
 
-    # 作者信息（按 handle 缓存）
+    # 作者信息（按 handle 缓存；网页来源不需要调 X 命令）
     handles: dict[str, str] = {}   # tweet id -> handle
     for key, tws in by_repo.items():
         for tw in tws:
-            handles[tw["id"]] = ""
-    log(f"补作者信息（{len(handles)} 条推文）")
-    for tw_id in handles:
-        tw = tweets[tw_id]
-        u = (tw.get("user") or {})
-        hint = u.get("screenName") or u.get("username") or ""
-        if not hint:
-            key = str(u.get("restId") or u.get("id") or "")
-            cached = user_cache.get(key)
-            if isinstance(cached, dict) and cached.get("handle"):
-                hint = cached["handle"]
-        author = fetch_user(tw_id, hint, user_cache)
-        if author.get("handle"):
-            key = str(u.get("restId") or u.get("id") or author["handle"])
-            user_cache[key] = author
-        handles[tw_id] = author.get("handle") or ""
-        tweets[tw_id]["_author"] = author
-    write_json(CACHE / "users.json", user_cache)
+            if not tw.get("source"):
+                handles[tw["id"]] = ""
+    if handles:
+        log(f"补作者信息（{len(handles)} 条推文）")
+        for tw_id in handles:
+            tw = tweets[tw_id]
+            u = (tw.get("user") or {})
+            hint = u.get("screenName") or u.get("username") or ""
+            if not hint:
+                key = str(u.get("restId") or u.get("id") or "")
+                cached = user_cache.get(key)
+                if isinstance(cached, dict) and cached.get("handle"):
+                    hint = cached["handle"]
+            author = fetch_user(tw_id, hint, user_cache)
+            if author.get("handle"):
+                key = str(u.get("restId") or u.get("id") or author["handle"])
+                user_cache[key] = author
+            handles[tw_id] = author.get("handle") or ""
+            tweets[tw_id]["_author"] = author
+        write_json(CACHE / "users.json", user_cache)
 
     # 图片本地化（og 图 / 头像），失败的仍用远程地址
     avatar_local: dict[str, str] = {}
@@ -835,11 +1155,14 @@ def fetch_round() -> int:
         info = infos.get(key)
         if not info:
             continue
-        tws.sort(key=lambda t: (-t["_sort"], -t["likes"]))
+        tws.sort(key=lambda t: (-t["_sort"], -t.get("likes", 0)))
         ai = ai_cache.get(key) or {}
         tweets_out = []
         seen_handles = []
         for tw in tws:
+            if tw.get("source"):
+                tweets_out.append({k: tw[k] for k in ("id", "url", "source", "at")})
+                continue
             author = tweets[tw["id"]].get("_author") or {}
             handle = author.get("handle") or ""
             if handle and handle not in seen_handles:
@@ -878,14 +1201,14 @@ def fetch_round() -> int:
 
     # ---------------------------------------------------------------- 累加合并
     # 和上一版 data.json 按仓库合并：推文并集去重、星数等仓库字段用新的；
-    # 只有旧版才有的仓库整条保留；合并后超过 60 天没新推文的丢掉。
-    prev = load_json(OUT, {}) or {}
+    # 只有旧版才有的仓库整条保留；合并后超过 60 天没新推荐的丢掉。
     if isinstance(prev.get("items"), list):
         by_key = {it["repo"].lower(): it for it in items if it.get("repo")}
         for old in prev["items"]:
             if not isinstance(old, dict) or not old.get("repo"):
                 continue
             key = old["repo"].lower()
+            key = aliases.get(key, key)
             cur = by_key.get(key)
             if cur:
                 seen = {t["id"] for t in cur["tweets"]}
@@ -912,7 +1235,7 @@ def fetch_round() -> int:
     before_drop = len(items)
     items = [it for it in items if (it.get("latest_at") or "") >= cutoff]
     if len(items) != before_drop:
-        log(f"丢弃 {before_drop - len(items)} 个超过 60 天没新推文的项目")
+        log(f"丢弃 {before_drop - len(items)} 个超过 60 天没新推荐的项目")
 
     payload = {
         "updated_at": iso(now),
@@ -927,7 +1250,7 @@ def fetch_round() -> int:
         "items": items,
     }
     write_json(OUT, payload)
-    log(f"写出 {OUT}：{len(items)} 个项目，{sum(it['tweet_count'] for it in items)} 条推文，"
+    log(f"写出 {OUT}：{len(items)} 个项目，{sum(it['tweet_count'] for it in items)} 条推荐，"
         f"用时 {time.monotonic() - started:.1f}s")
     return 0
 

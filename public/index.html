@@ -39,7 +39,7 @@ a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 /* 点哪哪立刻响应：不等双击缩放，也不让长按选中按钮文字 */
 button,a,[role="button"]{touch-action:manipulation}
-button,.tab,.tabbar,.pill,.chip,.icon-btn,.switch,.seg button,.cell,.menu-item,.sheet-btn,.link-ghost,.btn-primary,.clear,.swipe-del,.grab{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,.tab,.tabbar,.pill,.chip,.icon-btn,.switch,.seg button,.cell,.menu-item,.sheet-btn,.link-ghost,.btn-primary,.clear,.swipe-del,.grab,.web-rec,.tweet-web{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 img{display:block;border:0}
 h1,h2,h3,p,ul{margin:0}
 ul{padding:0;list-style:none}
@@ -122,13 +122,21 @@ h1.big{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.2}
 .row-title{font-size:15.5px;font-weight:650;letter-spacing:-.1px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row-sub{font-size:13.5px;color:var(--text-2);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row-meta{display:flex;align-items:center;gap:6px;font-size:13px;line-height:1.4;color:var(--text-3)}
-.stars{color:var(--green);font-weight:650;display:inline-flex;align-items:center;gap:3px}
+.stars{color:var(--green);font-weight:650;display:inline-flex;align-items:center;gap:3px;font-variant-numeric:tabular-nums}
 .stars svg{width:12px;height:12px}
 .dot{color:#4a4b53}
 .row-rec{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.4;color:var(--text-3);margin-top:2px;min-width:0}
 .row-rec img{width:16px;height:16px;border-radius:50%;background:var(--surface-2);object-fit:cover;flex:0 0 auto}
 .rec-who{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rec-tail{flex:0 0 auto;white-space:nowrap;margin-left:-3px}
+.web-rec{
+  position:relative;z-index:2;color:var(--green);
+  text-decoration:underline;text-decoration-color:rgba(61,220,132,.55);text-underline-offset:3px;
+  padding:5px 0;margin:-5px 0;
+  transition:opacity 120ms var(--ease-out),transform 120ms var(--ease-out);
+}
+.web-rec:active{opacity:.72;transform:scale(.97)}
+.row:active:has(.web-rec:active){opacity:1;transform:none}
+.rec-tail{font-variant-numeric:tabular-nums;flex:0 0 auto;white-space:nowrap;margin-left:-3px}
 .rec-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* 默认 identicon 的仓库：语言主色底 + 仓库名首字母 */
@@ -315,8 +323,15 @@ h1.big{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.2}
 .tweet + .tweet{border-top:1px solid #202125}
 .tweet img{width:44px;height:44px;border-radius:50%;background:var(--surface-2);object-fit:cover;flex:0 0 auto}
 .tweet-body{min-width:0;flex:1}
-.tweet-head{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--text-3);flex-wrap:wrap}
+.tweet-head{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--text-3);flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .tweet-head b{color:var(--text);font-weight:600;font-size:14px}
+.tweet-head svg{width:13px;height:13px;flex:0 0 auto}
+.tweet-web{
+  flex:1;padding:6px 0;margin:-6px 0;
+  transition:opacity 120ms var(--ease-out),transform 120ms var(--ease-out);
+}
+.tweet-web-label{display:inline-flex;align-items:center;gap:5px;color:var(--green);font-weight:600;font-size:14px}
+.tweet-web:active{opacity:.72;transform:scale(.98)}
 .tweet-text{margin-top:5px;color:#c9cad1;font-size:14px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
 .tweet-text a{color:#8ab4ff}
 .dfoot{padding:16px 0 6px}
@@ -494,7 +509,7 @@ h1.big{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.2}
 
 /* ---------- 羊毛雷达列表（沿用 GitHub 雷达 .row 骨架） ---------- */
 .deal-row{cursor:pointer;padding:9px 0}
-.deal-row .row-cover{position:absolute;inset:0;z-index:1;border-radius:10px}
+.row .row-cover{position:absolute;inset:0;z-index:1;border-radius:10px}
 .deal-row.expired{opacity:.66}
 /* 按的是复制码：整行不跟着变暗缩小（.row:active 会冒泡命中，这里压回去） */
 .deal-row:active:has(.deal-code-pill:active){opacity:1;transform:none}
@@ -611,13 +626,15 @@ h1.big{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.2}
   .btn-primary.warn:hover{background:#473a22}
   .link-ghost:hover{background:var(--surface)}
   .cell:hover{background:#1f2024}
+  .web-rec:hover{text-decoration-color:var(--green);opacity:.88}
+  .tweet-web:hover .tweet-web-label{text-decoration:underline;text-underline-offset:3px}
 }
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:1ms!important;animation-delay:0ms!important;transition-duration:1ms!important}
   .detail-panel{transition:none!important}
   /* 减轻而不是全禁：位移/缩放/弹簧去掉，保留帮助理解状态的透明度、颜色过渡 */
-  .row,.pill,.chip,.icon-btn,.btn-primary,.link-ghost,.sheet-btn,.tab svg,.clear,.menu-item,.tile,.brand-switch,.code-box,.deal-code-pill{transform:none!important}
+  .row,.pill,.chip,.icon-btn,.btn-primary,.link-ghost,.sheet-btn,.tab svg,.clear,.menu-item,.tile,.brand-switch,.code-box,.deal-code-pill,.web-rec,.tweet-web{transform:none!important}
   .toast{transition:opacity 160ms linear!important}
   .scrim{transition:opacity 160ms linear!important}
   /* 无限循环的动画不能被压成 1ms（会变频闪）：转圈、呼吸点直接停，靠颜色 + 文字表达“进行中” */
@@ -745,7 +762,7 @@ function maxLikes(it){
 }
 
 /* 显示门槛（设置里的 min_faves）：只影响页面显示，不影响抓取。
-   规则：项目里最高赞推文低于门槛、且没有订阅博主推荐过的推文 → 不显示；门槛 0 全显示。*/
+   X 项目按最高赞推文 >= 门槛，订阅博主推荐不受限；网页推荐没有 X 赞数，改按仓库星数 >= 门槛；门槛 0 全显示。*/
 function minLikes(){
   const n = Number((S.state.settings || {}).min_faves);
   return isFinite(n) && n > 0 ? n : 0;
@@ -762,7 +779,9 @@ function passesMinLikes(it, n, handles){
   if (!n) return true;
   if (maxLikes(it) >= n) return true;
   const hs = handles || followedHandles();
-  return (it.tweets || []).some(t => hs.indexOf(String(t.handle || "").toLowerCase()) >= 0);
+  const stars = Number(it.stars) || 0;
+  return (it.tweets || []).some(t =>
+    hs.indexOf(String(t.handle || "").toLowerCase()) >= 0 || (t.source && stars >= n));
 }
 
 function visibleItems(items){
@@ -793,8 +812,8 @@ function tweetLink(t){ return t.url || ("https://x.com/i/status/" + t.id); }
 
 /* ---------------------------------------------------------------- 状态 */
 const store = {
-  read(){ try { return JSON.parse(localStorage.getItem("gh-radar") || "{}"); } catch(e){ return {}; } },
-  write(v){ try { localStorage.setItem("gh-radar", JSON.stringify(v)); } catch(e){} },
+  read(){ try { return JSON.parse(localStorage.getItem("repo-deal-radar") || "{}"); } catch(e){ return {}; } },
+  write(v){ try { localStorage.setItem("repo-deal-radar", JSON.stringify(v)); } catch(e){} },
 };
 const S = {
   data: null,
@@ -972,18 +991,21 @@ function rowHTML(it, i, opts){
   const first = recs[0] || (tweets[0] && tweets[0].handle) || "";
   const n = recs.length;
   // 手动收藏的项目没有推文：推荐人那行改成「手动收藏 + 收藏时间」
-  const who = it.manual ? "手动收藏" : (n > 1 ? "@" + first + " 等 " + n + " 人" : "@" + first + " 推荐");
+  const web = !it.manual && tweets[0]?.source ? tweets[0] : null;
+  const webUrl = web ? safeUrl(web.url) : "";
+  const who = web ? web.source + " 推荐" : it.manual ? "手动收藏" : (n > 1 ? "@" + first + " 等 " + n + " 人" : "@" + first + " 推荐");
   // fa = 首个推荐人的头像（精简索引里现成带；整份 item 里没有就现找）
-  const avatar = it.manual ? "" : (it.fa || ((tweets.find(t => t.handle === first) || tweets[0] || {}).avatar || ""));
+  const avatar = it.manual || web ? "" : (it.fa || ((tweets.find(t => t.handle === first) || tweets[0] || {}).avatar || ""));
   const likes = Math.max.apply(null, [0].concat(tweets.map(t => t.likes || 0)));
   const fav = favOf(it.repo);
   const noteLine = (opts && opts.note && fav && fav.note)
     ? '<div class="row-rec"><span class="rec-note">备注：' + esc(fav.note) + '</span></div>' : "";
   const tail = it.manual
     ? '· ' + esc(relTime(it.latest_at)) + '收藏'
-    : '· ' + esc(relTime(it.latest_at)) + ' · ' + likes + ' 赞';
+    : '· ' + esc(relTime(it.latest_at)) + (web || !tweets.some(t => t.likes != null) ? '' : ' · ' + likes + ' 赞');
   return (
-    '<a class="row" style="--i:' + i + '" href="#/r/' + esc(it.repo) + '">' +
+    '<div class="row" style="--i:' + i + '">' +
+      '<a class="row-cover" aria-label="' + esc(it.repo) + '" href="#/r/' + esc(it.repo) + '"></a>' +
       thumbHTML(it, "thumb", true) +
       '<div class="row-main">' +
         '<div class="row-title">' + esc(it.repo) + '</div>' +
@@ -995,11 +1017,12 @@ function rowHTML(it, i, opts){
         '</div>' +
         '<div class="row-rec">' +
           (avatar ? '<img src="' + esc(avatar) + '" alt="" width="16" height="16" loading="lazy" decoding="async">' : '') +
-          '<span class="rec-who">' + esc(who) + '</span>' +
+          (webUrl ? '<a class="rec-who web-rec" href="' + esc(webUrl) + '" target="_blank" rel="noopener">' + esc(who) + '</a>'
+                  : '<span class="rec-who">' + esc(who) + '</span>') +
           '<span class="rec-tail">' + esc(tail) + '</span>' +
         '</div>' + noteLine +
       '</div>' +
-    '</a>'
+    '</div>'
   );
 }
 
@@ -1035,7 +1058,7 @@ function brandRow(mode){
   const deals = (mode || S.mode) === "deals";
   return '<div class="title-row"><div class="brand">' + brandTitle(mode || S.mode, false) + '</div></div>' +
     '<p class="sub">' + (deals ? "收录 AI 优惠码、免费额度、试用和学生/开源福利"
-                               : "收集 X 上中文推文推荐的 GitHub 项目") + '</p>';
+                               : "收集 X、热榜、论坛和周刊推荐的 GitHub 项目") + '</p>';
 }
 
 function sortLabel(id){
@@ -1311,7 +1334,7 @@ function renderSearch(){
   viewEl.innerHTML =
     '<header class="bar wrap sticky"><div class="title-row" style="padding-bottom:0">' + brandTitle("gh", true) +
       '<div class="menu-wrap">' + sortMenuHTML() + '</div></div>' +
-      '<p class="sub" style="margin-top:4px">收集 X 上中文推文推荐的 GitHub 项目</p>' +
+      '<p class="sub" style="margin-top:4px">收集 X、热榜、论坛和周刊推荐的 GitHub 项目</p>' +
       '<div class="searchbox">' + ICON.search +
         '<input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="搜项目 / 分类 / 博主" value="' + esc(S.query) + '">' +
         clearBtnHTML() +
@@ -1420,7 +1443,7 @@ function renderSettings(){
       '<div class="section-label">显示</div>' +
       '<div class="card">' +
         '<button class="cell" data-act="min-faves"><div class="cell-body"><div class="cell-title">最少点赞</div>' +
-          '<div class="cell-sub">只显示点赞不少于 ' + esc(String(st.min_faves ?? 0)) + ' 的项目</div></div>' +
+          '<div class="cell-sub">X 按点赞、网页来源按星数不少于 ' + esc(String(st.min_faves ?? 0)) + '</div></div>' +
           '<div class="cell-value">' + (st.min_faves ?? 0) + ICON.chevron + '</div></button>' +
         '<div class="cell"><div class="cell-body"><div class="cell-title">语言</div>' +
           '<div class="cell-sub">决定搜索只收哪种语言的推文</div></div>' +
@@ -2569,17 +2592,27 @@ function detailHTML(it){
   const fav = favOf(it.repo);
   const recs = it.recommenders || [];
   const tweets = it.tweets || [];
-  const tweetsHTML = slim ? "" : tweets.map(t =>
-    '<article class="tweet">' +
+  const tweetsHTML = slim ? "" : tweets.map(t => {
+    if (t.source){
+      const url = safeUrl(t.url);
+      const when = relTime(t.at);
+      const inner = '<span class="tweet-web-label">' + esc(t.source) + ' 推荐' + (url ? ICON.ext : '') + '</span>' +
+        (when ? '<span class="dot">·</span><span>' + esc(when) + '</span>' : '');
+      return '<article class="tweet">' + (url
+        ? '<a class="tweet-head tweet-web" href="' + esc(url) + '" target="_blank" rel="noopener">' + inner + '</a>'
+        : '<div class="tweet-head">' + inner + '</div>') + '</article>';
+    }
+    return '<article class="tweet">' +
       (t.avatar ? '<img src="' + esc(t.avatar) + '" alt="" loading="lazy">' : '<img alt="">') +
       '<div class="tweet-body"><div class="tweet-head"><b>@' + esc(t.handle || "unknown") + '</b>' +
         '<span class="dot">·</span><span>' + esc(relTime(t.at)) + '</span>' +
-        '<span class="dot">·</span><span>' + (t.likes || 0) + ' 赞</span></div>' +
+        (t.likes == null ? '' : '<span class="dot">·</span><span>' + t.likes + ' 赞</span>') + '</div>' +
         '<div class="tweet-text">' + esc(cleanTweet(t.text)).replace(/(https?:\/\/[^\s<]+)/g,
           '<a href="$1" target="_blank" rel="noopener">$1</a>') + '</div>' +
-      '</div></article>').join("");
+      '</div></article>';
+  }).join("");
   const points = slim ? "" : (it.points || []).map(p => '<li>' + esc(p) + '</li>').join("");
-  const firstTweet = slim ? null : tweets[0];
+  const firstTweet = slim ? null : tweets.find(t => !t.source);
   return (
     '<div class="dbar">' +
       '<button class="icon-btn" data-act="d-back" aria-label="返回">' + ICON.back + '</button>' +
@@ -2603,7 +2636,7 @@ function detailHTML(it){
       (points ? '<section class="dsec"><h3>要点</h3><ul class="points">' + points + '</ul></section>' : '') +
       (it.manual
         ? '<section class="dsec"><h3>手动收藏</h3><p>这个项目不在推文数据里 —— 是你手动加进来的（' + esc(relTime(it.at)) + '）。stars、描述、语言来自 GitHub API。</p></section>'
-        : '<section class="dsec" id="dtweets"><h3>推文提到 (' + tweets.length + ')</h3>' + tweetsHTML + '</section>') +
+        : '<section class="dsec" id="dtweets"><h3>推荐来源 (' + tweets.length + ')</h3>' + tweetsHTML + '</section>') +
       '<div class="dfoot">' +
         '<a class="btn-primary" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + ICON.github + '在 GitHub 打开</a>' +
         (firstTweet ? '<a class="link-ghost" href="' + esc(tweetLink(firstTweet)) + '" target="_blank" rel="noopener">看原推' + ICON.ext + '</a>' : '') +
@@ -3197,10 +3230,11 @@ const INDEX_URL = "api/index";
 function expandIndex(idx){
   const items = (idx.items || []).map(r => {
     const repo = r[0], handles = r[7], likes = r[8];
-    const recs = [...new Set(handles)], tweets = [];
+    const recs = [...new Set(handles.filter(Boolean))], tweets = [];
     for (let i = 0; i < handles.length; i++){
       const h = handles[i];
-      tweets.push({ handle:h, likes:likes[i] || 0 });
+      const web = r[10]?.[i];
+      tweets.push(web ? {source:web[0], url:web[1]} : {handle:h, likes:likes[i]});
     }
     return {
       repo, url:"https://github.com/" + repo, owner: repo.split("/")[0], name: repo.split("/").pop(),
@@ -3386,7 +3420,7 @@ function render(force){
   if (!switched && !modeChanged && mode === "gh" && r.name === "home" && returningKind === "gh" && returningItem && returningSource === RAW &&
       (!returningItem.manual || favOf(returningItem.repo))){
     const href = "#/r/" + returningItem.repo;
-    const row = viewEl.querySelector('a.row[href="' + CSS.escape(href) + '"]');
+    const row = viewEl.querySelector('a.row-cover[href="' + CSS.escape(href) + '"]')?.closest(".row");
     const meta = row?.querySelector(".row-meta");
     if (meta){
       meta.querySelectorAll(".row-fav").forEach(node => node.remove());
@@ -3727,7 +3761,7 @@ function editMinFaves(){
   const cur = (S.state.settings && S.state.settings.min_faves) || 0;
   openSheet(
     '<h3>最少点赞</h3>' +
-    '<p class="st">只显示点赞不少于这个数的项目；订阅博主推荐的不受限制，0 就全显示。只影响页面，不影响抓取。</p>' +
+    '<p class="st">X 项目按最高推文赞数不少于这个数，网页来源按仓库星数不少于这个数；订阅博主推荐的不受限制，0 就全显示。只影响页面，不影响抓取。</p>' +
     '<div class="field"><input id="min-faves" type="text" inputmode="numeric" autocomplete="off" value="' + esc(String(cur)) + '" aria-label="最少点赞数"></div>' +
     '<div class="sheet-err" role="alert" hidden></div>' +
     '<div class="sheet-row">' +

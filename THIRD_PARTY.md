@@ -27,6 +27,13 @@ None of their content is shipped. Each one can be switched off under `sources` i
 | `sources` | 站点 / Site | 许可或条款 / Licence or terms |
 |---|---|---|
 | `x`（默认关 / off） | [x.com](https://x.com/en/tos) | 未经书面同意禁止任何形式的抓取，见 README / scraping prohibited without written consent, see README |
+| `grok`（默认关 / off） | 用户自备命令 / user-supplied command | 随用户自备的 `x.grok_command`，见 README / depends on your `x.grok_command`, see README |
+| `github-hn` | [hn.algolia.com](https://hn.algolia.com/api) | 同 `hn`，公开的 Algolia 搜索接口 / same public Algolia search API as `hn` |
+| `github-v2ex` | [v2ex.com](https://www.v2ex.com) | 同 `v2ex`，公开 API（`create` 节点）/ same public API (`create` node) as `v2ex` |
+| `ruanyf-weekly` | [ruanyf/weekly](https://github.com/ruanyf/weekly) | 公开 GitHub 仓库（只读原始 Markdown 索引与正文；条款以仓库声明为准）/ public GitHub repo (reads raw Markdown; check repo licence before redistributing) |
+| `hellogithub` | [521xueweihan/HelloGitHub](https://github.com/521xueweihan/HelloGitHub) | 同上，公开 GitHub 仓库 / same, public GitHub repo |
+| `github-trending-daily` | [github.com/trending](https://github.com/trending?since=daily) | GitHub 公开热榜页（遵守 robots.txt；仅供本机阅读）/ public GitHub Trending page (respects robots.txt; personal local use only) |
+| `github-trending-weekly` | [github.com/trending](https://github.com/trending?since=weekly) | 同上 / same |
 | `smzdm`（默认关 / off） | [smzdm.com](https://www.smzdm.com) | 页脚写明未经书面许可不得转载；用户协议没能打开 / footer forbids reproduction without written permission; user agreement could not be opened |
 | `navnook` | [navnook.com](https://navnook.com) | 页脚写明只供个人学习，禁止商用；提供 RSS / footer: personal study only, no commercial use; offers RSS |
 | `aigazz` | [aigazz.com](https://aigazz.com) | [条款](https://aigazz.com/zh/terms)允许个人阅读和内部使用；商用、公开转载、批量再分发要先征得同意 / personal and internal use; commercial use, republication and bulk redistribution need consent |
@@ -44,6 +51,6 @@ None of their content is shipped. Each one can be switched off under `sources` i
 | `claude-changelog` | [claude.com](https://claude.com) | 同上 / same |
 | `codex-changelog` | [developers.openai.com](https://developers.openai.com) | 同上 / same |
 
-页面还会用到 GitHub 的仓库信息（通过 `gh`）、仓库预览图和头像，以及 Google 的网站图标服务（`t3.gstatic.com`，没有公开文档，没找到条款），都只缓存在本机。
+页面还会用到 GitHub 的仓库信息（通过 `gh` 或公开接口 `api.github.com`）、仓库预览图和头像，以及 Google 的网站图标服务（`t3.gstatic.com`，没有公开文档，没找到条款），都只缓存在本机。
 
-The page also uses GitHub repository data (through `gh`), preview images and avatars, and Google's favicon service (`t3.gstatic.com`; undocumented, no terms found). All of these are cached locally only.
+The page also uses GitHub repository data (through `gh` or the public `api.github.com`), preview images and avatars, and Google's favicon service (`t3.gstatic.com`; undocumented, no terms found). All of these are cached locally only.

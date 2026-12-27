@@ -66,7 +66,7 @@ class AuxAiTest(unittest.TestCase):
         self.addCleanup(env.stop)
 
     def ask(self, **kw):
-        return aux_ai.chat("gh-radar", "text", [{"role": "user", "content": "你好"}], timeout=5, **kw)
+        return aux_ai.chat("repo-deal-radar", "text", [{"role": "user", "content": "你好"}], timeout=5, **kw)
 
     def test_plain_request_and_answer(self):
         FakeAI.answer = staticmethod(say("好"))
@@ -248,9 +248,13 @@ class FirstRunTest(unittest.TestCase):
         self.assertEqual(got.returncode, code, got.stderr)
         return got.stdout
 
-    def test_nothing_configured_says_so_and_touches_nothing(self):
+    def test_all_github_sources_off_and_no_ai_touches_nothing(self):
+        cfg = json.loads((self.root / "config.json").read_text(encoding="utf-8"))
+        for k in cfg["sources"]:
+            cfg["sources"][k] = False
+        (self.root / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
         out = self.run_fetch(code=1)
-        self.assertIn("X 来源没开", out)
+        self.assertIn("GitHub 雷达的来源全关着", out)
         self.assertIn("还没填 AI 接口", out)
         self.assertIn("cp .env.example .env", out)
         self.assertEqual(list((self.root / "public").glob("*.json")) if (self.root / "public").exists() else [], [])
@@ -315,10 +319,20 @@ class ServerHintTest(unittest.TestCase):
 class DemoTest(unittest.TestCase):
     def test_demo_data_is_obviously_fake_and_fits_the_page(self):
         repos, deals = demo.repos(), demo.deals()
-        self.assertEqual(len(server.build_index(repos)), repos["count"])
+        rows = server.build_index(repos)
+        self.assertEqual(len(rows), repos["count"])
         self.assertEqual(len(server.build_deals_index(deals)), deals["count"])
+        web_items = []
         for it in repos["items"]:
             self.assertTrue(it["repo"].startswith("example--demo/") and it["summary"].startswith("【示例】"))
+            for tw in it["tweets"]:
+                if tw.get("source"):
+                    web_items.append(tw)
+                    self.assertTrue(tw["url"].split("/")[2].endswith(".example"))
+                    self.assertNotIn("likes", tw)
+                    self.assertNotIn("text", tw)
+        self.assertTrue(web_items)
+        self.assertTrue(any(len(r) > 10 and r[10] for r in rows))
         for it in deals["items"]:
             self.assertTrue(it["offer"].startswith("【示例】") and it["claim_url"].split("/")[2].endswith(".example"))
             self.assertTrue(not it["code"] or it["code"].startswith("DEMO-NOT-REAL"))

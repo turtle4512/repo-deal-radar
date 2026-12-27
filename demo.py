@@ -46,6 +46,14 @@ REPOS = (
 )
 
 
+# 网页来源示例：名字, 星数, 语言, 分类, 一句话, 要点, 来源名, 出处链接, 几小时前
+WEB_REPOS = (
+    ("feed-digest", 1650, "Python", "效率", "把常看的周刊和论坛合到一份早报，本地生成静态页",
+     ["不依赖登录，打开就能抓", "同一仓库跨来源自动合并", "没填 AI 接口时直接显示仓库原介绍"],
+     "V2EX", "https://forum.example/t/1001", 2),
+)
+
+
 def repos() -> dict:
     items = []
     for i, (name, stars, lang, cat, summary, points, said) in enumerate(REPOS):
@@ -59,6 +67,17 @@ def repos() -> dict:
             "points": points, "category": cat, "latest_at": tweets[0]["at"], "tweet_count": len(tweets),
             "recommenders": [t["handle"] for t in tweets], "tweets": tweets,
         })
+    for name, stars, lang, cat, summary, points, source, url, hours in WEB_REPOS:
+        full = f"example--demo/{name}"
+        at = _ago(hours)
+        tweets = [{"id": f"web:{url}", "url": url, "source": source, "at": at}]
+        items.append({
+            "repo": full, "url": f"https://github.com/{full}", "owner": "example--demo", "name": name, "stars": stars,
+            "language": lang, "gh_desc": "", "pushed_at": _ago(48), "icon": None, "summary": f"【示例】{summary}",
+            "points": points, "category": cat, "latest_at": at, "tweet_count": 1,
+            "recommenders": [], "tweets": tweets,
+        })
+    items.sort(key=lambda it: (it["latest_at"], it["stars"]), reverse=True)
     return {"updated_at": _ago(0), "settings_snapshot": {}, "partial": False, "partial_sources": [],
             "count": len(items), "items": items}
 

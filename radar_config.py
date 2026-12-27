@@ -53,6 +53,15 @@ def _load_config() -> dict:
 CONFIG = _load_config()
 
 
+def reload(path: Path | None = None) -> dict:
+    """重新读取 config.json（测试或外部改了配置文件路径时用）。"""
+    global CONFIG_FILE, CONFIG
+    if path is not None:
+        CONFIG_FILE = Path(path)
+    CONFIG = _load_config()
+    return CONFIG
+
+
 def get(path: str, default=None):
     """get("x.command", [])：按点号一层层取，没写就用 default。"""
     cur = CONFIG
@@ -63,9 +72,9 @@ def get(path: str, default=None):
     return cur
 
 
-def source_on(name: str) -> bool:
-    """config.json 的 sources 里这个来源开没开。没写的当关：新来源要自己点头才抓。"""
-    return get(f"sources.{name}", False) is True
+def source_on(name: str, default: bool = False) -> bool:
+    """config.json 的 sources 里这个来源开没开。没写的按 default（默认关：新来源要自己点头才抓）。"""
+    return get(f"sources.{name}", default) is True
 
 
 def utc_offset_hours() -> int:

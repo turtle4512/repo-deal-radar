@@ -41,13 +41,30 @@ class TestReadme(unittest.TestCase):
 
     def test_config_sources_match_collectors(self):
         cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-        names = re.findall(r'^    \("([a-z0-9-]+)", collect_', CODE, re.M)
-        self.assertEqual(list(cfg["sources"]), names)
+        deals_names = re.findall(r'^    \("([a-z0-9-]+)", collect_', CODE, re.M)
+        web_names = re.findall(r'^    \("([a-z0-9-]+)", "[^"]+"\),$', (ROOT / "fetch.py").read_text(encoding="utf-8"), re.M)
+        self.assertEqual(len(web_names), 6)
+        expected = ["x", "grok", *web_names, *[n for n in deals_names if n != "x"]]
+        self.assertEqual(list(cfg["sources"]), expected)
         self.assertIs(cfg["sources"]["x"], False)      # X 默认关：要用的人自己看过风险再开
+        self.assertIs(cfg["sources"]["grok"], False)   # Grok 同样默认关
         self.assertEqual(cfg["x"]["command"], [])
+        self.assertEqual(cfg["x"]["grok_command"], [])
+        for name in web_names:
+            self.assertIs(cfg["sources"][name], True, name)
         third_party = (ROOT / "THIRD_PARTY.md").read_text(encoding="utf-8")
-        for name in names:
+        for name in expected:
             self.assertIn(f"`{name}`", third_party)
+
+    def test_repo_name_and_attribution(self):
+        for md in (self.zh, self.en):
+            self.assertIn("turtle4512/repo-deal-radar", md)
+            self.assertIn("turtle4512", md)
+            self.assertNotIn("OWNER/REPO", md)
+            self.assertNotIn("gh-radar", md)
+        lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertIn("turtle4512", lic)
+        self.assertNotIn("gh-radar", lic)
 
 
 if __name__ == "__main__":

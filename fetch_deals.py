@@ -48,7 +48,7 @@ import deal_logos
 import fetch
 import radar_config
 
-OUT = fetch.PUBLIC / "deals.json"
+OUT = Path(os.environ.get("GH_RADAR_DEALS_JSON") or fetch.PUBLIC / "deals.json")
 CACHE = fetch.CACHE
 UA = fetch.UA
 TZ = fetch.TZ
@@ -1000,7 +1000,7 @@ class BudgetExhausted(Exception):
     """这一轮给模型留的次数/时间用完了，剩下的下一轮再说。"""
 
 
-UA_TOKEN = "gh-radar"
+UA_TOKEN = "repo-deal-radar"
 ROBOTS_TTL_SEC = 24 * 3600
 HOST_PAUSE = 1.2
 _ROBOTS: dict[str, dict] = {}
@@ -1287,6 +1287,23 @@ def collect_x(ctx: Ctx) -> list[dict]:
         ctx.fail("x", "X 搜索这一轮什么都没搜到" + (f"（{len(failed)}/{asked} 组关键词失败）" if failed else ""))
     elif failed:
         ctx.fail("x", f"{len(failed)}/{asked} 组关键词搜索失败")
+    # Grok 只提供线索（默认关；开了 sources.grok 且配了 x.grok_command 才会走），仍由 X 命令读原推。
+    missing: list[str] = []
+    try:
+        extra = fetch.grok_search_tweets(
+            missing,
+            str(radar_config.get("x.deal_grok_question") or
+                "搜索 X 上过去 24 小时内中文分享 AI 优惠码、免费额度、赠金的推文，列出推文链接"),
+        )
+        if extra:
+            before = len(tweets)
+            for tw in extra:
+                tweets.setdefault(str(tw["id"]), tw)
+            log(f"羊毛 Grok 读到 {len(extra)} 条，新增 {len(tweets) - before} 条 X 候选")
+    except Exception:  # noqa: BLE001
+        missing.append("grok")
+    if missing:
+        ctx.fail("grok", "Grok 搜索或原推读取不完整")
     log(f"羊毛 X 去重后 {len(tweets)} 条推文")
     cands: list[tuple[int, dict]] = []
     for tid, tw in tweets.items():
@@ -1352,10 +1369,10 @@ def collect_x(ctx: Ctx) -> list[dict]:
 V2EX_APIS = ("https://www.v2ex.com/api/topics/latest.json", "https://www.v2ex.com/api/topics/hot.json")
 
 
-def collect_v2ex(ctx: Ctx) -> list[dict]:
-    # 公开接口（不用登录）：最新主题 + 当前最热的主题
+def v2ex_topics(apis=V2EX_APIS) -> dict[str, dict]:
+    # 公开接口（不用登录）：最新主题 + 当前最热的主题，或指定节点
     rows: dict[str, dict] = {}
-    for api in V2EX_APIS:
+    for api in apis:
         res = http_get(api, timeout=20, accept="application/json")
         if not res or res[0] != 200:
             log(f"V2EX 公开接口失败（{api.rsplit('/', 1)[-1]}）：{res[0] if res else 0}")
@@ -1373,6 +1390,11 @@ def collect_v2ex(ctx: Ctx) -> list[dict]:
                 rows.setdefault(str(row["id"]), row)
     if not rows:
         raise SourceError("公开接口都抓不到")
+    return rows
+
+
+def collect_v2ex(ctx: Ctx) -> list[dict]:
+    rows = v2ex_topics()
     docs: list[dict] = []
     for row in rows.values():
         title = _strip_tags(row.get("title") or "")
@@ -1397,14 +1419,14 @@ def collect_v2ex(ctx: Ctx) -> list[dict]:
     return docs[:30]
 
 
-def collect_hn(ctx: Ctx) -> list[dict]:
+def hn_stories(queries, numeric_filters: str, *, url_only: bool = False) -> dict[str, dict]:
     hits: dict[str, dict] = {}
     ok = False
-    # 按时间倒着搜最近 SOCIAL_TTL_DAYS 天的；按相关度搜会翻出半年前的老帖子
-    since = int((datetime.now(timezone.utc) - timedelta(days=SOCIAL_TTL_DAYS)).timestamp())
-    for q in radar_config.get("hn_queries") or ():
-        url = ("https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=30&numericFilters=created_at_i>"
-               + str(since) + "&query=" + urllib.parse.quote(q))
+    for q in queries:
+        params = {"tags": "story", "hitsPerPage": 30, "numericFilters": numeric_filters, "query": q}
+        if url_only:
+            params["restrictSearchableAttributes"] = "url"
+        url = "https://hn.algolia.com/api/v1/search_by_date?" + urllib.parse.urlencode(params)
         res = http_get(url, timeout=20, accept="application/json")
         if not res or res[0] != 200:
             log(f"HN 公开接口失败（{q}）：{res[0] if res else 0}")
@@ -1413,12 +1435,21 @@ def collect_hn(ctx: Ctx) -> list[dict]:
             data = json.loads(res[2])
         except ValueError:
             continue
+        if not isinstance(data, dict) or not isinstance(data.get("hits"), list):
+            continue
         ok = True
         for h in data.get("hits") or []:
             if isinstance(h, dict) and h.get("objectID"):
                 hits.setdefault(str(h["objectID"]), h)
     if not ok:
         raise SourceError("公开接口全部失败")
+    return hits
+
+
+def collect_hn(ctx: Ctx) -> list[dict]:
+    # 按时间倒着搜最近 SOCIAL_TTL_DAYS 天的；按相关度搜会翻出半年前的老帖子
+    since = int((datetime.now(timezone.utc) - timedelta(days=SOCIAL_TTL_DAYS)).timestamp())
+    hits = hn_stories(radar_config.get("hn_queries") or (), f"created_at_i>{since}")
     docs: list[dict] = []
     for oid, h in hits.items():
         title = _strip_tags(h.get("title") or "")
@@ -3226,14 +3257,14 @@ def check_ai() -> str:
     return ""
 
 
-def main() -> int:
+def main(from_fetch: bool = False) -> int:
     started = time.monotonic()
     if os.environ.get("DEALS_NO_AI") != "1" and not fetch.ai_ready():
         # 没有模型就整理不出优惠，抓了也白抓；旧的 deals.json 不动
         log("羊毛雷达：还没填 AI 接口，这一轮没抓。"
             + ("" if (HERE / ".env").exists() else "先运行 cp .env.example .env，")
             + "打开 .env 填 AI_BASE_URL 和 AI_MODEL（要密钥的再填 AI_API_KEY），再跑一次。只想看页面就用 python3 server.py --demo")
-        return 0 if fetch.x_on() else 1   # X 也没开，这一轮就什么都没做
+        return 0 if from_fetch else 1   # 单独跑羊毛或 GitHub 也没抓时，这一轮什么都没做成
     if not _acquire_lock():
         return 0
     try:

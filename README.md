@@ -1,10 +1,10 @@
-# gh-radar：GitHub 雷达 / 羊毛雷达
+# repo-deal-radar：GitHub 雷达 / 羊毛雷达
 
 中文 | [English](README.en.md)
 
 跑在你自己电脑上的两个雷达，合在一个手机样式的网页里：
 
-- **GitHub 雷达**：收 X 上中文推文推荐的开源项目，附推荐人原话、中文一句话介绍和三条要点。
+- **GitHub 雷达**：默认收 GitHub 日榜、GitHub 周榜、Hacker News、V2EX、阮一峰周刊、HelloGitHub 六个网页来源推荐的开源项目（X 和 Grok 可选、默认关）；填了 AI 接口会补中文一句话介绍和三条要点，没填就直接显示仓库原介绍。
 - **羊毛雷达**：收 AI 产品的优惠码、免费额度、试用和赠金。AI 负责整理，代码再对着原文核对：产品、优惠码、链接在原文里找不到的不收，冒牌站、代充、合租不收。
 
 三个部分：Python 抓取端、一个静态网页、一个给 AI 助手用的 MCP。核心只用 Python 标准库。
@@ -14,12 +14,12 @@
 要有 Python 3.9 或更新版本和 git，系统是 macOS 或 Linux。macOS 没有 `python3` 时先运行 `xcode-select --install`。
 
 ```bash
-git clone https://github.com/OWNER/REPO.git gh-radar
-cd gh-radar
+git clone https://github.com/turtle4512/repo-deal-radar.git
+cd repo-deal-radar
 python3 server.py --demo
 ```
 
-`OWNER/REPO` 换成这个仓库在 GitHub 上的地址。下载的是 zip 就不用 `git clone`，解压后直接 `cd gh-radar`。
+下载的是 zip 就不用 `git clone`，解压后直接 `cd repo-deal-radar`。
 
 用这台电脑的浏览器打开 <http://127.0.0.1:8791>，手机打不开这个地址。点标题旁的 ⇄ 在两个雷达之间切换。不用装依赖，不用登录 X，也不用 AI 接口。
 
@@ -31,9 +31,9 @@ GH_RADAR_PORT=9000 python3 server.py --demo
 
 ## 换成真数据
 
-真数据先有的是羊毛雷达。**GitHub 雷达的自动来源只有 X，X 默认关**，所以这一半会是空的，只显示你自己手动加的项目，不是出错。
+GitHub 雷达默认开六个网页来源（GitHub 日榜、GitHub 周榜、Hacker News、V2EX、阮一峰周刊、HelloGitHub），**不填 AI 接口、不装 `gh` 也能直接抓**：没填 AI 就显示仓库原介绍，没装或没登录 `gh` 时走 GitHub 公开接口（未登录每小时 60 次，限流会提示下一步并保留已抓到的项目）。X 和 Grok 可选、默认关。羊毛雷达需要 AI 接口来整理优惠。
 
-**1. 填 AI 接口。** 任意 OpenAI 兼容的地址都行，包括本地模型。
+**1. 填 AI 接口（羊毛雷达和中文介绍需要；只看 GitHub 雷达原介绍可跳过）。** 任意 OpenAI 兼容的地址都行，包括本地模型。
 
 ```bash
 cp .env.example .env
@@ -55,20 +55,21 @@ DEALS_AI_BUDGET=30 .venv/bin/python fetch.py
 .venv/bin/python server.py
 ```
 
-- 开头会先问一次 AI 接口；地址、密钥或型号不对，马上停下来告诉你改哪里。
-- 中间出现「抓取失败」不要紧，网络不好时会有很多行；那个网站这次没连上，别的照抓。看到「抓完了」就是成了。
-- 打开网页点 ⇄ 切到羊毛雷达。「限时优惠」是 0 就点「长期免费」或「全部」。
+- 没填 `.env` 时：GitHub 雷达照常抓完 6 个网页来源并写出数据，羊毛雷达提示缺 AI 接口后跳过。
+- 填了 `.env` 时：羊毛雷达开头会先问一次 AI 接口；地址、密钥或型号不对，马上停下来告诉你改哪里。
+- 中间出现「抓取失败」或单个来源「未抓全」不要紧，那个网站这次没连上，其余来源照常抓。
+- 打开网页默认看 GitHub 雷达，点 ⇄ 切到羊毛雷达。「限时优惠」是 0 就点「长期免费」或「全部」。
 
 `DEALS_AI_BUDGET=30` 表示这一轮最多调 30 次模型（不算开头那一次），先试试水；日志说次数用完了，再跑一次就接着做没轮到的。去掉它就是默认上限：一轮最多 500 次、45 分钟。第一轮最费，之后同一条来源有缓存，不重复问。
 
 **页面右上角的 ⟳ 也会真抓一轮**，按 `.env` 里的上限来。想一直限制次数，就在 `.env` 里写 `DEALS_AI_BUDGET=30`。它的日志在 `logs/fetch.log`，页面说「没抓成」时去那里看原因。示例模式下点 ⟳ 不会真抓。
 
-**4. 可选：手动加项目。** GitHub 雷达「收藏」页的 + 可以自己加仓库，要先装 [GitHub CLI](https://cli.github.com) 并运行 `gh auth login`，用来查星数和描述。用截图加，还要在 `.env` 填 `AI_VISION_MODEL`。
+**4. 可选：装 GitHub CLI（提高额度 + 手动加项目）。** 装 [GitHub CLI](https://cli.github.com) 并运行 `gh auth login`，GitHub 仓库信息接口限额会从每小时 60 次升到 5000 次（也可以在环境变量设 `GITHUB_TOKEN`）。GitHub 雷达「收藏」页的 + 手动加仓库也需要 `gh`；用截图加，还要在 `.env` 填 `AI_VISION_MODEL`。
 
 **5. 可选：定时跑。** 程序自己不定时。设置页的「每天 8 点、20 点自动收集」现在只保存开关，要真的定时得自己设。Linux 用 cron（`crontab -e`）：
 
 ```
-0 8,20 * * * cd /path/to/gh-radar && mkdir -p logs && .venv/bin/python fetch.py >> logs/fetch.log 2>&1
+0 8,20 * * * cd /path/to/repo-deal-radar && mkdir -p logs && .venv/bin/python fetch.py >> logs/fetch.log 2>&1
 ```
 
 macOS 用 [`deploy/fetch.plist.example`](deploy/fetch.plist.example)，把里面的路径改成自己的，装法写在文件开头的注释里。装过 `.venv` 的，Python 也改成 `.venv/bin/python` 的完整路径。
@@ -77,12 +78,13 @@ macOS 用 [`deploy/fetch.plist.example`](deploy/fetch.plist.example)，把里面
 
 | 看到 | 怎么办 |
 |---|---|
-| 还没填 AI 接口 | 照第 1 步建 `.env`，填 `AI_BASE_URL` 和 `AI_MODEL` |
+| 还没填 AI 接口 | 只看 GitHub 雷达不用管；要开羊毛雷达或中文介绍，照第 1 步建 `.env` 填 `AI_BASE_URL` 和 `AI_MODEL` |
 | 密钥不对 | 检查 `.env` 的 `AI_API_KEY`：有没有贴全，是不是这个接口的 |
 | 型号不对 | `AI_MODEL` 要写接口文档里的型号名，一字不差 |
 | 地址不对、连不上 | 检查 `AI_BASE_URL`，一般以 `/v1` 结尾；本地模型看看开了没有 |
+| GitHub 公开接口触发限流 | 未登录每小时 60 次，已抓到的会保存。等恢复后再跑一次，或装 [gh](https://cli.github.com) 并运行 `gh auth login`，或在环境变量设 `GITHUB_TOKEN` |
 | 端口 … 已经有程序在用 | 回到之前那个终端按 Ctrl+C，或用 `GH_RADAR_PORT` 换一个 |
-| 没装 GitHub CLI | 装 [gh](https://cli.github.com)，再运行 `gh auth login`；只有手动加项目时要 |
+| 没装 GitHub CLI | 装 [gh](https://cli.github.com)，再运行 `gh auth login`；抓取会自动改走公开接口，手动加项目时需要 `gh` |
 
 改了 `.env` 或 `config.json`，要把 `server.py` 停掉重开，再点 ⟳ 才生效。
 
@@ -92,11 +94,11 @@ macOS 用 [`deploy/fetch.plist.example`](deploy/fetch.plist.example)，把里面
 
 | 项 | 作用 |
 |---|---|
-| `min_faves` / `language` / `bloggers` | 页面显示门槛、推文语言、盯的博主；只在第一次用真数据启动时读，之后以设置页为准；博主要开了 X 才有用 |
+| `min_faves` / `language` / `bloggers` | 页面显示门槛（X 按点赞数、网页来源按仓库星数）、推文语言、盯的博主；只在第一次用真数据启动时读，之后以设置页为准；博主要开了 X 才有用 |
 | `utc_offset_hours` | 按哪个时区算「今天」和截止时间，默认 9（东京），北京时间写 8 |
-| `sources` | 每个来源的开关；没写的来源当关 |
-| `x.*` | X 命令行工具和搜索词，见下一节 |
-| `hn_queries` / `smzdm_issues` | Hacker News 搜索词、什么值得买的文章地址 |
+| `sources` | 每个来源的开关，都能逐个关；GitHub 雷达的 6 个网页来源（`github-hn`、`github-v2ex`、`ruanyf-weekly`、`hellogithub`、`github-trending-daily`、`github-trending-weekly`）默认开，`x`、`grok`、`smzdm` 默认关；没写的来源当关 |
+| `x.*` | X / Grok 命令行工具和搜索词，见下一节 |
+| `hn_queries` / `smzdm_issues` | 羊毛雷达的 Hacker News 搜索词、什么值得买的文章地址 |
 | `ai.extra_body` | 原样并进每次 AI 请求。比如有的接口要写 `{"thinking": {"type": "disabled"}}` 来关掉思考 |
 | `user_agent` | 抓网页时报的名字 |
 
@@ -125,9 +127,9 @@ macOS 用 [`deploy/fetch.plist.example`](deploy/fetch.plist.example)，把里面
 
 一条推文是 `{"id", "text", "likeCount", "createdAt", "user": {"screenName", "restId"}}`，`createdAt` 形如 `Sat Dec 26 08:00:00 +0000 2026`。[`tests/test_setup.py`](tests/test_setup.py) 的 `test_x_command_contract` 里有一个最小的例子。
 
-然后在 `config.json` 里把 `x.command` 改成你的命令（比如 `["python3", "/path/to/my_x.py"]`），把 `sources.x` 改成 `true`。这条路还要用 `gh` 查仓库信息。
+然后在 `config.json` 里把 `x.command` 改成你的命令（比如 `["python3", "/path/to/my_x.py"]`），把 `sources.x` 改成 `true`。
 
-`x.grok_command` 是另一条可选的路：命令收到一个问题，输出 `{"ok": true, "status_links": [{"url": "…"}]}`。留空就不用。
+`x.grok_command` 是另一条可选的路（默认关）：命令收到一个问题，输出 `{"ok": true, "status_links": [{"url": "…"}]}`。需要同时把 `sources.grok` 设为 `true` 且开着 X 才会启用，留空就不用。
 
 ## 核对规则
 
@@ -195,4 +197,4 @@ python3 -m unittest discover -s tests
 
 ## 许可
 
-代码用 [MIT](LICENSE)。图标、商标和各来源的内容不在其中，见 [THIRD_PARTY.md](THIRD_PARTY.md)。想改代码先看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+代码用 [MIT](LICENSE)（© 2026 turtle4512）。图标、商标和各来源的内容不在其中，见 [THIRD_PARTY.md](THIRD_PARTY.md)。想改代码先看 [CONTRIBUTING.md](CONTRIBUTING.md)。

@@ -4,28 +4,28 @@
   GitHub 雷达 · 定时抓取（每天 8 点和 20 点，macOS）
   Scheduled round at 08:00 and 20:00, macOS
 
-  把下面的 /Users/you/gh-radar 和 python3 换成你自己的路径，建好 logs/ 目录，
-  存成 ~/Library/LaunchAgents/com.example.gh-radar-fetch.plist，再用 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.gh-radar-fetch.plist 加载。
+  把下面的 /Users/you/repo-deal-radar 和 python3 换成你自己的路径，建好 logs/ 目录，
+  存成 ~/Library/LaunchAgents/com.example.repo-deal-radar-fetch.plist，再用 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.repo-deal-radar-fetch.plist 加载。
   想看它到底报什么错：logs/fetch.err.log。
 
-  1. Replace /Users/you/gh-radar and the python3 path below with your own, and create the logs/ folder.
-  2. Save the file as ~/Library/LaunchAgents/com.example.gh-radar-fetch.plist
-  3. Run: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.gh-radar-fetch.plist
+  1. Replace /Users/you/repo-deal-radar and the python3 path below with your own, and create the logs/ folder.
+  2. Save the file as ~/Library/LaunchAgents/com.example.repo-deal-radar-fetch.plist
+  3. Run: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.repo-deal-radar-fetch.plist
   Errors end up in logs/fetch.err.log.
 -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.example.gh-radar-fetch</string>
+  <string>com.example.repo-deal-radar-fetch</string>
 
   <key>ProgramArguments</key>
   <array>
     <string>/usr/bin/python3</string>
-    <string>/Users/you/gh-radar/fetch.py</string>
+    <string>/Users/you/repo-deal-radar/fetch.py</string>
   </array>
 
   <key>WorkingDirectory</key>
-  <string>/Users/you/gh-radar</string>
+  <string>/Users/you/repo-deal-radar</string>
 
   <key>EnvironmentVariables</key>
   <dict>
@@ -60,8 +60,8 @@
   <true/>
 
   <key>StandardOutPath</key>
-  <string>/Users/you/gh-radar/logs/fetch.log</string>
+  <string>/Users/you/repo-deal-radar/logs/fetch.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/you/gh-radar/logs/fetch.err.log</string>
+  <string>/Users/you/repo-deal-radar/logs/fetch.err.log</string>
 </dict>
 </plist>

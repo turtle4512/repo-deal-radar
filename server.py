@@ -64,7 +64,7 @@ except ValueError:
 GH = os.environ.get("GH_RADAR_GH") or "gh"
 # 截图认字：默认用仓库里的 aux_ai.py（.env 的 AI_VISION_MODEL）；路径/消费者 id 都可覆盖
 AUX_AI_DIR = Path(os.environ.get("GH_RADAR_AUX_AI_DIR") or HERE)
-AUX_AI_CONSUMER = os.environ.get("AUX_AI_CONSUMER") or "gh-radar"
+AUX_AI_CONSUMER = os.environ.get("AUX_AI_CONSUMER") or "repo-deal-radar"
 # 截图接口：只收这几类图
 IMAGE_MIME = ("image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp")
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -311,8 +311,10 @@ def build_index(data: dict) -> list:
         rows.append([
             str(it["repo"]), int(it.get("stars") or 0), it.get("language") or "",
             it.get("summary") or "", it.get("icon"), it.get("category") or "",
-            str(it.get("latest_at") or ""), handles, [int(t.get("likes") or 0) for t in tweets], avatar,
+            str(it.get("latest_at") or ""), handles, [t.get("likes") for t in tweets], avatar,
         ])
+        if any(t.get("source") for t in tweets):
+            rows[-1].append([[t["source"], t["url"]] if t.get("source") else None for t in tweets])
     return rows
 
 
@@ -374,13 +376,18 @@ def followed_handles(state: dict) -> set[str]:
 
 
 def passes_min_likes(it: dict, min_likes: int, handles: set[str]) -> bool:
-    """最高赞没到门槛、但订阅博主推荐过的项目照样留；min_likes=0 全放行。"""
+    """最高赞达标、或订阅博主推荐过放行；网页来源无 X 赞数，改按仓库星数 >= min_likes；min_likes=0 全放行。"""
     if min_likes <= 0:
         return True
     if max_likes(it) >= min_likes:
         return True
+    stars = int(it.get("stars") or 0)
     for t in it.get("tweets") or []:
-        if isinstance(t, dict) and str(t.get("handle") or "").lower() in handles:
+        if not isinstance(t, dict):
+            continue
+        if str(t.get("handle") or "").lower() in handles:
+            return True
+        if t.get("source") and stars >= min_likes:
             return True
     return False
 
@@ -795,7 +802,7 @@ def start_refresh() -> dict:
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "gh-radar/1.0"
+    server_version = "repo-deal-radar/1.0"
     # HTTP/1.1：连接可以复用，更要紧的是浏览器只对 1.1 的响应做条件请求 ——
     # 答成 1.0 时 Chrome 压根不带 If-None-Match / If-Modified-Since 回来，
     # ETag 和「页面每次问一句有没有变」都落空，每次都是整份重传
