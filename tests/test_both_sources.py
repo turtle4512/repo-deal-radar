@@ -606,19 +606,24 @@ console.log(JSON.stringify({
     @unittest.skipUnless(shutil.which("node"), "没装 node")
     def test_page_explains_partial_and_first_visit(self):
         html = (fetch.HERE / "public/index.html").read_text(encoding="utf-8")
-        js = JS_STUBS + "\n".join(js_function(html, n) for n in ("esc", "partialText", "emptyHTML"))
+        js = JS_STUBS + "\n".join(js_function(html, n) for n in ("esc", "partialText", "emptyHTML", "dealEmptyHTML"))
         js += """
 var S = {data: {items: []}};
 const minLikes = () => 5;
 const first = emptyHTML(0);
 S.data.items = [{}];
-console.log(JSON.stringify({first, category: emptyHTML(0),
+console.log(JSON.stringify({first, category: emptyHTML(0), deals: dealEmptyHTML(false),
   limited: partialText(["V2EX", "GitHub API 限流"]),
   named: partialText(["V2EX", "x url:github.com lang:zh", "shortlink", "grok"]), bare: partialText([])}));
 """
         out = json.loads(subprocess.check_output(["node", "-e", js], text=True))
         self.assertIn("还没有抓到项目", out["first"])
         self.assertIn("这个分类还空着", out["category"])
+        # 没填 AI 的人点刷新也抓不到优惠，空页要说清缺什么
+        self.assertIn("AI 接口", out["deals"])
+        # 手机宽度放不下的说明要能换行，不能截成省略号
+        for text in ("决定 X 搜索只收哪种语言的推文", "目前只记开关状态，定时要自己设，见 README"):
+            self.assertIn(f'<div class="cell-sub wrap-text">{text}</div>', html)
         self.assertIn("限流", out["limited"])
         self.assertIn("gh auth login", out["limited"])
         self.assertEqual(out["named"], "这轮没抓全：V2EX、X、Grok")

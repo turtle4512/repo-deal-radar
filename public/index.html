@@ -1263,7 +1263,7 @@ function partialText(sources){
 
 function emptyHTML(hidden){
   if (!hidden && !(S.data && (S.data.items || []).length))
-    return '<div class="empty"><b>还没有抓到项目</b>点右上角刷新按钮抓一轮，或在终端运行 python3 fetch.py</div>';
+    return '<div class="empty"><b>还没有抓到项目</b>点右上角刷新按钮抓一轮，或在终端运行 <span style="white-space:nowrap">python3 fetch.py</span></div>';
   return hidden
     ? '<div class="empty"><b>这个点赞门槛下没东西</b>去设置里把「只显示点赞不少于 ' + esc(String(minLikes())) + ' 的项目」调小，或者换个分类</div>'
     : '<div class="empty"><b>这个分类还空着</b>换个分类看看</div>';
@@ -1457,7 +1457,7 @@ function renderSettings(){
           '<div class="cell-sub">X 按点赞、网页来源按星数不少于 ' + esc(String(st.min_faves ?? 0)) + '</div></div>' +
           '<div class="cell-value">' + (st.min_faves ?? 0) + ICON.chevron + '</div></button>' +
         '<div class="cell"><div class="cell-body"><div class="cell-title">语言</div>' +
-          '<div class="cell-sub">决定 X 搜索只收哪种语言的推文</div></div>' +
+          '<div class="cell-sub wrap-text">决定 X 搜索只收哪种语言的推文</div></div>' +
           '<div class="mini-seg">' +
             [["zh","中文"],["en","英文"],["all","不限"]].map(([k, label]) =>
               '<button class="' + (lang === k ? "on" : "") + '" data-lang="' + k + '">' + label + '</button>').join("") +
@@ -1467,7 +1467,7 @@ function renderSettings(){
       '<div class="section-label">更新</div>' +
       '<div class="card">' +
         '<div class="cell"><div class="cell-body"><div class="cell-title">每天 8 点、20 点自动收集</div>' +
-          '<div class="cell-sub">目前只记开关状态，定时要自己设，见 README</div></div>' +
+          '<div class="cell-sub wrap-text">目前只记开关状态，定时要自己设，见 README</div></div>' +
           '<div class="switch' + (st.auto_update ? " on" : "") + '" role="switch" aria-checked="' + !!st.auto_update + '" data-setting="auto_update"></div></div>' +
         '<div class="cell"><div class="cell-body"><div class="cell-title">上次更新</div></div>' +
           '<div class="cell-value">' + esc(updText) + '</div></div>' +
@@ -1723,7 +1723,7 @@ function dealProductList(base, includeSaved){
 }
 function dealEmptyHTML(hasAny, hiddenExpired){
   if (!hasAny){
-    return '<div class="empty"><b>还没抓到优惠</b>等下一轮抓取，或点右上角刷新按钮试试</div>';
+    return '<div class="empty"><b>还没抓到优惠</b>优惠要靠 AI 整理：在 .env 里填好 AI 接口（见 README），再点右上角刷新按钮抓一轮</div>';
   }
   return '<div class="empty"><b>这个筛选下还没有优惠</b>切换上方「长期免费 / 全部」或换个类型看看' +
     (hiddenExpired ? '，也可以在设置里打开「显示已过期的优惠」' : '') + '</div>';
