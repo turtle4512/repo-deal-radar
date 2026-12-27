@@ -2,6 +2,16 @@
 
 中文 | [English](README.en.md)
 
+![AI 羊毛，一页看完](docs/images/hero.jpg)
+
+| | |
+|---|---|
+| ![羊毛雷达](docs/images/deals.jpg) | ![GitHub 雷达](docs/images/github.jpg) |
+
+![优惠详情](docs/images/detail.jpg)
+
+<sub>截图里的数据是 2026-12-28 抓的，优惠以官网为准。</sub>
+
 跑在你自己电脑上的两个雷达，合在一个手机样式的网页里：
 
 - **GitHub 雷达**：默认收 GitHub 日榜、GitHub 周榜、Hacker News、V2EX、阮一峰周刊、HelloGitHub 六个网页来源推荐的开源项目（X 和 Grok 可选、默认关）；填了 AI 接口会补中文一句话介绍和三条要点，没填就直接显示仓库原介绍。

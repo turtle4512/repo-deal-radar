@@ -2,6 +2,16 @@
 
 [中文](README.md) | English
 
+![AI deals on one page](docs/images/hero.jpg)
+
+| | |
+|---|---|
+| ![Deal radar](docs/images/deals.jpg) | ![GitHub radar](docs/images/github.jpg) |
+
+![Deal details](docs/images/detail.jpg)
+
+<sub>Screenshots show the Chinese UI with data fetched on 2026-12-28; check the official site before claiming.</sub>
+
 Two radars that run on your own computer and share one phone-style web page. The page and the messages in the terminal are in Chinese.
 
 - **GitHub radar** collects open-source projects from six web sources by default — GitHub Trending (daily and weekly), Hacker News, V2EX, Ruanyifeng Weekly and HelloGitHub (X and Grok are optional and off by default). With an AI endpoint configured it adds a one-line Chinese summary and three key points; without one it shows the repository's original description.
