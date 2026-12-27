@@ -56,6 +56,7 @@ DEALS_AI_BUDGET=30 .venv/bin/python fetch.py
 ```
 
 - 没填 `.env` 时：GitHub 雷达照常抓完 6 个网页来源并写出数据，羊毛雷达提示缺 AI 接口后跳过。
+- 没装或没登录 `gh`、也没有 `GITHUB_TOKEN` 时：六个来源合起来常有一百多个仓库，第一轮抓到约 60 个就会限流。已抓到的照常保存、页面能看；一小时后再跑一次就接着补没抓到的，或先运行 `gh auth login` 再跑。
 - 填了 `.env` 时：羊毛雷达开头会先问一次 AI 接口；地址、密钥或型号不对，马上停下来告诉你改哪里。
 - 中间出现「抓取失败」或单个来源「未抓全」不要紧，那个网站这次没连上，其余来源照常抓。
 - 打开网页默认看 GitHub 雷达，点 ⇄ 切到羊毛雷达。「限时优惠」是 0 就点「长期免费」或「全部」。
@@ -64,7 +65,7 @@ DEALS_AI_BUDGET=30 .venv/bin/python fetch.py
 
 **页面右上角的 ⟳ 也会真抓一轮**，按 `.env` 里的上限来。想一直限制次数，就在 `.env` 里写 `DEALS_AI_BUDGET=30`。它的日志在 `logs/fetch.log`，页面说「没抓成」时去那里看原因。示例模式下点 ⟳ 不会真抓。
 
-**4. 可选：装 GitHub CLI（提高额度 + 手动加项目）。** 装 [GitHub CLI](https://cli.github.com) 并运行 `gh auth login`，GitHub 仓库信息接口限额会从每小时 60 次升到 5000 次（也可以在环境变量设 `GITHUB_TOKEN`）。GitHub 雷达「收藏」页的 + 手动加仓库也需要 `gh`；用截图加，还要在 `.env` 填 `AI_VISION_MODEL`。
+**4. 可选：装 GitHub CLI（提高额度 + 手动加项目）。** 装 [GitHub CLI](https://cli.github.com) 并运行 `gh auth login`，GitHub 仓库信息接口限额会从每小时 60 次升到 5000 次（也可以在环境变量或 `.env` 里设 `GITHUB_TOKEN`）。GitHub 雷达「收藏」页的 + 手动加仓库也需要 `gh`；用截图加，还要在 `.env` 填 `AI_VISION_MODEL`。
 
 **5. 可选：定时跑。** 程序自己不定时。设置页的「每天 8 点、20 点自动收集」现在只保存开关，要真的定时得自己设。Linux 用 cron（`crontab -e`）：
 
@@ -82,7 +83,7 @@ macOS 用 [`deploy/fetch.plist.example`](deploy/fetch.plist.example)，把里面
 | 密钥不对 | 检查 `.env` 的 `AI_API_KEY`：有没有贴全，是不是这个接口的 |
 | 型号不对 | `AI_MODEL` 要写接口文档里的型号名，一字不差 |
 | 地址不对、连不上 | 检查 `AI_BASE_URL`，一般以 `/v1` 结尾；本地模型看看开了没有 |
-| GitHub 公开接口触发限流 | 未登录每小时 60 次，已抓到的会保存。等恢复后再跑一次，或装 [gh](https://cli.github.com) 并运行 `gh auth login`，或在环境变量设 `GITHUB_TOKEN` |
+| GitHub 公开接口触发限流 | 未登录每小时 60 次，已抓到的会保存。等恢复后再跑一次接着补齐，或装 [gh](https://cli.github.com) 并运行 `gh auth login`，或在环境变量（或 `.env`）里设 `GITHUB_TOKEN` |
 | 端口 … 已经有程序在用 | 回到之前那个终端按 Ctrl+C，或用 `GH_RADAR_PORT` 换一个 |
 | 没装 GitHub CLI | 装 [gh](https://cli.github.com)，再运行 `gh auth login`；抓取会自动改走公开接口，手动加项目时需要 `gh` |
 

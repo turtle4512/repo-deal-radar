@@ -10,9 +10,12 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import tempfile
+import time
 import unittest
 import urllib.error
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -486,6 +489,140 @@ console.log(JSON.stringify({
         self.assertIn("@alice 推荐", out["xRow"])
         self.assertIn("50 赞", out["xRow"])
         self.assertNotIn("web-rec", out["xRow"])
+
+    def _public_only(self, repos, quota):
+        """只开 V2EX、没装 gh 的一轮轮抓取：每轮公开接口只给 quota 次。返回 (跑一轮, 本轮请求过的仓库)。"""
+        cfg = copy.deepcopy(radar_config.CONFIG)
+        for key, _ in fetch.WEB_SOURCES:
+            cfg["sources"][key] = (key == "github-v2ex")
+        self._patch(patch.object(radar_config, "CONFIG", cfg))
+        self._patch(patch.object(fetch, "load_settings", return_value={}))
+        self._patch(patch.object(fetch, "repo_thumb", return_value=None))
+        self._patch(patch.object(fetch, "ai_ready", return_value=False))
+        # 不真去起进程、接口带一点延迟：和真网络一样，4 个线程按排队顺序拿到额度
+        self._patch(patch.object(fetch.subprocess, "run", side_effect=FileNotFoundError))
+        self._patch(patch.object(fetch, "log"))
+        self._patch(patch.dict(os.environ, {"GITHUB_TOKEN": "", "GH_TOKEN": ""}))
+        body = json.dumps([{"id": 1, "node": {"name": "create"},
+                            "content": " ".join(f"https://github.com/{r}" for r in repos)}])
+        self._patch(patch.object(deals, "http_get", side_effect=lambda url, **_: (200, url, body)))
+        asked = []
+        lock = threading.Lock()
+
+        def fake_open(req, timeout=30):
+            name = req.full_url.split("/repos/", 1)[1]
+            with lock:                       # fetch_round 是 4 个线程一起问
+                asked.append(name)
+                used = len(asked)
+            time.sleep(0.02)
+            if used > quota:
+                raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {"X-RateLimit-Remaining": "0"},
+                                             io.BytesIO(b"rate limit exceeded"))
+            return _FakeResp({"full_name": name, "stargazers_count": 1, "description": name})
+
+        self._patch(patch.object(fetch.urllib.request, "urlopen", side_effect=fake_open))
+
+        def round_():
+            asked.clear()
+            self.assertEqual(fetch.fetch_round(), 0)
+            return fetch.load_json(fetch.OUT, {}), list(asked)
+
+        return round_
+
+    def _age_cache(self, hours):
+        cache = fetch.load_json(fetch.CACHE / "repos.json", {})
+        at = fetch.iso(datetime.now(timezone.utc) - timedelta(hours=hours))
+        for entry in cache.values():
+            entry["at"] = at
+        fetch.write_json(fetch.CACHE / "repos.json", cache)
+
+    def test_rate_limited_rerun_fills_in_the_rest(self):
+        repos = [f"demo/r{i}" for i in range(10)]
+        round_ = self._public_only(repos, quota=4)
+        data, _ = round_()
+        self.assertEqual(data["count"], 4)
+        self.assertEqual(data["partial_sources"], ["GitHub API 限流"])
+        # 缓存放旧了（超过免刷新时间）也一样：没抓到的要排在刷新星数前面
+        self._age_cache(24)
+        self.assertEqual(round_()[0]["count"], 8)
+        self._age_cache(24)
+        data, asked = round_()
+        self.assertEqual(data["count"], 10)
+        self.assertFalse(data["partial"], "项目齐了，只差刷新星数，不该再报没抓全")
+        self.assertEqual(data["partial_sources"], [])
+
+    def test_fresh_cache_not_requested_again_without_token(self):
+        repos = [f"demo/r{i}" for i in range(10)]
+        round_ = self._public_only(repos, quota=100)
+        self.assertEqual(round_()[0]["count"], 10)
+        _, asked = round_()
+        # 模式是在头几次请求里发现的（4 个线程），之后的全用缓存
+        self.assertLessEqual(len(asked), 4)
+        # 过了免刷新时间照常刷新
+        self._age_cache(24)
+        self.assertEqual(len(round_()[1]), 10)
+        # 带令牌额度够，每轮都刷新
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "good"}):
+            self.assertEqual(len(round_()[1]), 10)
+
+    def test_expired_token_falls_back_to_anonymous(self):
+        headers = []
+
+        def fake_open(req, timeout=30):
+            headers.append(req.get_header("Authorization"))
+            if req.get_header("Authorization"):
+                raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {},
+                                             io.BytesIO(b'{"message":"Bad credentials"}'))
+            return _FakeResp({"full_name": req.full_url.split("/repos/", 1)[1], "stargazers_count": 1})
+
+        logs = []
+        with patch.object(fetch, "GH", str(self.root / "missing-gh")), \
+                patch.object(fetch.urllib.request, "urlopen", side_effect=fake_open), \
+                patch.object(fetch, "log", side_effect=logs.append), \
+                patch.dict(os.environ, {"GITHUB_TOKEN": "expired", "GH_TOKEN": ""}):
+            self.assertEqual((fetch.gh_repo("demo/one") or {}).get("repo"), "demo/one")
+            self.assertEqual((fetch.gh_repo("demo/two") or {}).get("repo"), "demo/two")
+        self.assertEqual(headers, ["Bearer expired", None, None])
+        self.assertEqual(sum("无效或过期" in line for line in logs), 1)
+
+    def test_rate_limit_reset_time_is_local(self):
+        epoch = 1893456000
+        with patch.object(fetch, "TZ", timezone(timedelta(hours=-11, minutes=-17))):
+            hint = fetch._rate_limit_hint(str(epoch))
+        self.assertIn(f"预计 {datetime.fromtimestamp(epoch):%H:%M} 恢复", hint)
+
+    def test_no_ai_next_step_after_real_fetch(self):
+        with patch.dict(os.environ, {"AI_BASE_URL": "", "AI_MODEL": "", "DEALS_NO_AI": ""}), \
+                patch.object(deals, "log") as log:
+            deals.main(from_fetch=True)
+            after_fetch = log.call_args.args[0]
+            deals.main()
+            alone = log.call_args.args[0]
+        # 刚抓到真数据，下一步是看真数据，不能叫人去开示例页
+        self.assertIn("python3 server.py 看刚抓到的项目", after_fetch)
+        self.assertNotIn("--demo", after_fetch)
+        self.assertIn("server.py --demo", alone)
+
+    @unittest.skipUnless(shutil.which("node"), "没装 node")
+    def test_page_explains_partial_and_first_visit(self):
+        html = (fetch.HERE / "public/index.html").read_text(encoding="utf-8")
+        js = JS_STUBS + "\n".join(js_function(html, n) for n in ("esc", "partialText", "emptyHTML"))
+        js += """
+var S = {data: {items: []}};
+const minLikes = () => 5;
+const first = emptyHTML(0);
+S.data.items = [{}];
+console.log(JSON.stringify({first, category: emptyHTML(0),
+  limited: partialText(["V2EX", "GitHub API 限流"]),
+  named: partialText(["V2EX", "x url:github.com lang:zh", "shortlink", "grok"]), bare: partialText([])}));
+"""
+        out = json.loads(subprocess.check_output(["node", "-e", js], text=True))
+        self.assertIn("还没有抓到项目", out["first"])
+        self.assertIn("这个分类还空着", out["category"])
+        self.assertIn("限流", out["limited"])
+        self.assertIn("gh auth login", out["limited"])
+        self.assertEqual(out["named"], "这轮没抓全：V2EX、X、Grok")
+        self.assertEqual(out["bare"], "这轮没抓全")
 
 
 if __name__ == "__main__":

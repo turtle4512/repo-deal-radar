@@ -382,7 +382,9 @@ def repo_from_url(url: str) -> str | None:
 # ---------------------------------------------------------------- 仓库信息
 
 _GH_LOCK = threading.Lock()
-_GH_STATE: dict = {"use_public": False, "rate_limited": False, "rate_limit_msg": ""}
+_GH_STATE: dict = {"use_public": False, "rate_limited": False, "rate_limit_msg": "", "bad_token": False}
+# 不带令牌走公开接口时，这么近查过的仓库直接用缓存：每小时只有 60 次，要留给还没抓到的
+PUBLIC_REFRESH_SEC = 12 * 3600
 
 
 def reset_gh_state() -> None:
@@ -391,6 +393,25 @@ def reset_gh_state() -> None:
         _GH_STATE["use_public"] = False
         _GH_STATE["rate_limited"] = False
         _GH_STATE["rate_limit_msg"] = ""
+        _GH_STATE["bad_token"] = False
+
+
+def _token() -> str:
+    """环境变量里的 GitHub 令牌；这一轮已经被拒过就当没有。"""
+    if _GH_STATE["bad_token"]:
+        return ""
+    return (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+
+
+def _fresh_enough(entry: dict) -> bool:
+    """不带令牌的公开接口模式下，缓存还新就不花额度去刷星数。"""
+    if not _GH_STATE["use_public"] or _token():
+        return False
+    try:
+        at = datetime.fromisoformat(str(entry.get("at") or "").replace("Z", "+00:00"))
+        return 0 <= (datetime.now(timezone.utc) - at).total_seconds() < PUBLIC_REFRESH_SEC
+    except (ValueError, TypeError):
+        return False
 
 
 def _format_repo(d) -> dict | None:
@@ -414,7 +435,7 @@ def _switch_to_public(reason: str) -> None:
             _GH_STATE["use_public"] = True
             first = True
     if first:
-        has_tok = bool((os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip())
+        has_tok = bool(_token())
         quota = "带令牌每小时 5000 次" if has_tok else "未登录每小时 60 次"
         log(f"{reason}，改走 GitHub 公开接口（{quota}）")
 
@@ -434,22 +455,23 @@ def _rate_limit_hint(reset_epoch: str = "", via_gh: bool = False) -> str:
     when = ""
     if reset_epoch and reset_epoch.isdigit():
         try:
-            when = f"，预计 {datetime.fromtimestamp(int(reset_epoch), TZ):%H:%M} 恢复"
+            # 和日志开头的时间一样按本机时区，不跟 utc_offset_hours 走
+            when = f"，预计 {datetime.fromtimestamp(int(reset_epoch)):%H:%M} 恢复"
         except (OSError, OverflowError, ValueError):
             when = ""
     if via_gh:
-        return (f"GitHub 接口触发限流{when}。剩余未缓存仓库本轮先跳过，已抓到的照常保存。"
+        return (f"GitHub 接口触发限流{when}。没缓存过的仓库本轮先跳过，缓存过的沿用上次星数，已抓到的照常保存。"
                 "下一步：等限流恢复后再跑一次")
-    return (f"GitHub 公开接口触发限流（未登录每小时 60 次{when}）。剩余未缓存仓库本轮先跳过，已抓到的照常保存。"
+    return (f"GitHub 公开接口触发限流（未登录每小时 60 次{when}）。没缓存过的仓库本轮先跳过，缓存过的沿用上次星数，已抓到的照常保存。"
             "下一步：① 等恢复后再跑一次（会自动复用缓存接着补齐）；"
             "② 安装 GitHub CLI（https://cli.github.com）并运行 gh auth login（每小时 5000 次）；"
-            "③ 或在环境变量设置 GITHUB_TOKEN")
+            "③ 或在环境变量（或 .env）里设置 GITHUB_TOKEN")
 
 
 def _public_gh_repo(full: str) -> dict | None:
     url = f"https://api.github.com/repos/{full}"
     headers = {"User-Agent": UA, "Accept": "application/vnd.github+json"}
-    tok = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    tok = _token()
     if tok:
         headers["Authorization"] = f"Bearer {tok}"
     req = urllib.request.Request(url, headers=headers)
@@ -463,6 +485,13 @@ def _public_gh_repo(full: str) -> dict | None:
             raw = exc.read(1000).decode("utf-8", "replace")
         except Exception:  # noqa: BLE001
             pass
+        if exc.code == 401 and tok:
+            with _GH_LOCK:
+                first = not _GH_STATE["bad_token"]
+                _GH_STATE["bad_token"] = True
+            if first:
+                log("GITHUB_TOKEN / GH_TOKEN 无效或过期，这一轮不带令牌访问（每小时 60 次）。换一个新令牌或删掉它")
+            return _public_gh_repo(full)
         rem = (exc.headers.get("X-RateLimit-Remaining") or "").strip() if exc.headers else ""
         reset = (exc.headers.get("X-RateLimit-Reset") or "").strip() if exc.headers else ""
         if exc.code == 429 or (exc.code == 403 and (rem == "0" or "rate limit" in raw.lower())):
@@ -1052,33 +1081,35 @@ def fetch_round() -> int:
     prev = load_json(OUT, {}) or {}
     add_web_projects(by_repo, prev, repo_cache, failures)
 
-    # 仓库信息（每次刷新星数，失败或限流回落缓存）
+    # 仓库信息（刷新星数，失败或限流回落缓存；不带令牌时刚查过的不重查）
     infos: dict[str, dict] = {}
     def load_repo(item: tuple[str, list[dict]]):
         key, tws = item
         full = tws[0]["repo_hint"]
+        cached = repo_cache.get(key) or {}
+        if cached.get("info") and _fresh_enough(cached):
+            return key, cached["info"]
         info = gh_repo(full)
         if info:
             repo_cache[key] = {"info": info, "at": iso(datetime.now(timezone.utc))}
         else:
-            cached = repo_cache.get(key) or {}
             info = cached.get("info")
         return key, info
 
     skipped_rl = 0
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for key, info in pool.map(load_repo, list(by_repo.items())):
+        # 没缓存过的先查，其余从最久没查的开始：额度不够时，再跑一次能接着补齐
+        queue = sorted(by_repo.items(), key=lambda kv: str((repo_cache.get(kv[0]) or {}).get("at") or ""))
+        for key, info in pool.map(load_repo, queue):
             if info:
                 infos[key] = info
             elif _GH_STATE["rate_limited"]:
                 skipped_rl += 1
             else:
                 log(f"跳过（拿不到仓库信息）：{by_repo[key][0]['repo_hint']}")
-    if _GH_STATE["rate_limited"]:
-        if skipped_rl:
-            log(f"因限流跳过了 {skipped_rl} 个未缓存仓库，已拿到信息的 {len(infos)} 个照常保存")
-        if "GitHub API 限流" not in failures:
-            failures.append("GitHub API 限流")
+    if skipped_rl:   # 只刷新星数没刷到的不算没抓全：项目一个没少
+        log(f"因限流跳过了 {skipped_rl} 个未缓存仓库，已拿到信息的 {len(infos)} 个照常保存")
+        failures.append("GitHub API 限流")
     # GitHub 会把旧地址重定向到改名后的仓库。合并别名后再查 AI 缓存、拼推荐。
     aliases: dict[str, str] = {}
     for old_key, entry in repo_cache.items():

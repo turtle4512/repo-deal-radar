@@ -1137,7 +1137,7 @@ function renderHome(){
     '</div>' +
     '<p class="fetch-note' + (f.msg ? " " + esc(f.tone || "") : "") + '" id="fetchnote"' + (f.msg ? '' : ' hidden') + '>' +
       esc(f.msg || "") + '</p>' +
-    (S.data && S.data.partial ? '<p class="partial-note">这轮没抓全</p>' : '') +
+    (S.data && S.data.partial ? '<p class="partial-note">' + esc(partialText(S.data.partial_sources)) + '</p>' : '') +
     '<div class="pills">' + pills + '</div></header>' +
     '<div class="wrap"><div class="feed" id="feed">' + (groups.length ? "" : emptyHTML(vis.hidden)) + '</div>' +
       '<div class="foot">共 ' + list.length + ' 个项目' + esc(hiddenNote) + ' · ' + esc(sortLabel(S.sort)) + ' · 更新于 ' + esc(upd) + '</div>' +
@@ -1252,7 +1252,18 @@ function mountPills(){
   mountPillRow(viewEl.querySelector(".pills.subpills"), subPillsScroll, v => { subPillsScroll = v; });
 }
 
+/* GitHub 雷达「没抓全」那行：说清是哪几个来源；限流时给下一步 */
+function partialText(sources){
+  const list = sources || [];
+  if (list.includes("GitHub API 限流"))
+    return "GitHub 限流，部分项目还没抓到。过一小时再抓；没登录 gh 的，运行 gh auth login 后额度高很多";
+  const names = [...new Set(list.map(s => /^(x |shortlink$)/.test(s) ? "X" : s === "grok" ? "Grok" : s))];
+  return "这轮没抓全" + (names.length ? "：" + names.join("、") : "");
+}
+
 function emptyHTML(hidden){
+  if (!hidden && !(S.data && (S.data.items || []).length))
+    return '<div class="empty"><b>还没有抓到项目</b>点右上角刷新按钮抓一轮，或在终端运行 python3 fetch.py</div>';
   return hidden
     ? '<div class="empty"><b>这个点赞门槛下没东西</b>去设置里把「只显示点赞不少于 ' + esc(String(minLikes())) + ' 的项目」调小，或者换个分类</div>'
     : '<div class="empty"><b>这个分类还空着</b>换个分类看看</div>';
@@ -1438,7 +1449,7 @@ function renderSettings(){
           '<span class="cell-icon">' + ICON.plus + '</span><span class="cell-body">添加博主</span>' +
           '<span class="cell-value">' + ICON.chevron + '</span></button>' +
       '</div>' +
-      '<div class="hint">开着的博主每位单独收一路，和全站搜索一起汇总到发现页。左滑一行可以删除。</div>' +
+      '<div class="hint">博主来自 X，要先开 X 来源（默认关，见 README）。开着的每位单独收一路。左滑一行可以删除。</div>' +
 
       '<div class="section-label">显示</div>' +
       '<div class="card">' +
@@ -1446,7 +1457,7 @@ function renderSettings(){
           '<div class="cell-sub">X 按点赞、网页来源按星数不少于 ' + esc(String(st.min_faves ?? 0)) + '</div></div>' +
           '<div class="cell-value">' + (st.min_faves ?? 0) + ICON.chevron + '</div></button>' +
         '<div class="cell"><div class="cell-body"><div class="cell-title">语言</div>' +
-          '<div class="cell-sub">决定搜索只收哪种语言的推文</div></div>' +
+          '<div class="cell-sub">决定 X 搜索只收哪种语言的推文</div></div>' +
           '<div class="mini-seg">' +
             [["zh","中文"],["en","英文"],["all","不限"]].map(([k, label]) =>
               '<button class="' + (lang === k ? "on" : "") + '" data-lang="' + k + '">' + label + '</button>').join("") +
@@ -1456,7 +1467,7 @@ function renderSettings(){
       '<div class="section-label">更新</div>' +
       '<div class="card">' +
         '<div class="cell"><div class="cell-body"><div class="cell-title">每天 8 点、20 点自动收集</div>' +
-          '<div class="cell-sub">定时抓一轮，只增不重复调模型</div></div>' +
+          '<div class="cell-sub">目前只记开关状态，定时要自己设，见 README</div></div>' +
           '<div class="switch' + (st.auto_update ? " on" : "") + '" role="switch" aria-checked="' + !!st.auto_update + '" data-setting="auto_update"></div></div>' +
         '<div class="cell"><div class="cell-body"><div class="cell-title">上次更新</div></div>' +
           '<div class="cell-value">' + esc(updText) + '</div></div>' +

@@ -3262,8 +3262,10 @@ def main(from_fetch: bool = False) -> int:
     if os.environ.get("DEALS_NO_AI") != "1" and not fetch.ai_ready():
         # 没有模型就整理不出优惠，抓了也白抓；旧的 deals.json 不动
         log("羊毛雷达：还没填 AI 接口，这一轮没抓。"
+            + ("GitHub 雷达不受影响，运行 python3 server.py 看刚抓到的项目。要抓羊毛：" if from_fetch else "")
             + ("" if (HERE / ".env").exists() else "先运行 cp .env.example .env，")
-            + "打开 .env 填 AI_BASE_URL 和 AI_MODEL（要密钥的再填 AI_API_KEY），再跑一次。只想看页面就用 python3 server.py --demo")
+            + "打开 .env 填 AI_BASE_URL 和 AI_MODEL（要密钥的再填 AI_API_KEY），再跑一次。"
+            + ("" if from_fetch else "只想看页面就用 python3 server.py --demo"))
         return 0 if from_fetch else 1   # 单独跑羊毛或 GitHub 也没抓时，这一轮什么都没做成
     if not _acquire_lock():
         return 0

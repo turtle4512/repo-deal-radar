@@ -56,6 +56,7 @@ DEALS_AI_BUDGET=30 .venv/bin/python fetch.py
 ```
 
 - Without `.env`, the GitHub radar still fetches all six web sources and writes `public/data.json`; the deals radar notes that AI is not configured and skips its part.
+- Without a `gh` login or `GITHUB_TOKEN`: the six sources often add up to more than a hundred repositories, so the first round is rate-limited after about 60. What was fetched is saved and shown; run it again an hour later to fill in the rest, or run `gh auth login` first.
 - With `.env`, the deals radar asks the AI endpoint one question first. If the address, key or model is wrong, it stops right there and says what to change.
 - 抓取失败 ("fetch failed") or 未抓全 ("incomplete") lines for a single source are fine: that site could not be reached this time and the others carry on.
 - The page opens on the GitHub radar; use ⇄ to switch to the deals radar. If 限时优惠 ("limited-time") shows 0, tap 长期免费 ("always free") or 全部 ("all").
@@ -64,7 +65,7 @@ DEALS_AI_BUDGET=30 .venv/bin/python fetch.py
 
 **The ⟳ icon at the top right of the page also runs a real round**, using the limits in `.env`. To keep a cap at all times, put `DEALS_AI_BUDGET=30` in `.env`. Its log is `logs/fetch.log`; look there when the page says 没抓成 ("the round failed"). In demo mode ⟳ does not fetch anything.
 
-**4. Optional: install GitHub CLI (higher quota + add projects by hand).** Installing the [GitHub CLI](https://cli.github.com) and signing in with `gh auth login` raises the GitHub metadata quota from 60 to 5,000 requests/hour (setting `GITHUB_TOKEN` works too). The + button on the GitHub radar's favourites page (收藏) also uses `gh`; adding from a screenshot needs `AI_VISION_MODEL` in `.env` as well.
+**4. Optional: install GitHub CLI (higher quota + add projects by hand).** Installing the [GitHub CLI](https://cli.github.com) and signing in with `gh auth login` raises the GitHub metadata quota from 60 to 5,000 requests/hour (setting `GITHUB_TOKEN` in the environment or in `.env` works too). The + button on the GitHub radar's favourites page (收藏) also uses `gh`; adding from a screenshot needs `AI_VISION_MODEL` in `.env` as well.
 
 **5. Optional: schedule it.** The program has no scheduler of its own. The settings switch 每天 8 点、20 点自动收集 ("collect daily at 08:00 and 20:00") only stores your choice, so you have to set up the schedule yourself. On Linux use cron (`crontab -e`):
 
@@ -82,7 +83,7 @@ On macOS use [`deploy/fetch.plist.example`](deploy/fetch.plist.example) with you
 | 密钥不对 (wrong key) | check `AI_API_KEY` in `.env`: is it complete, and does it belong to this endpoint? |
 | 型号不对 (wrong model) | `AI_MODEL` must match the name in your endpoint's documentation exactly |
 | 地址不对 / 连不上 (wrong address / cannot connect) | check `AI_BASE_URL`, which usually ends in `/v1`; for a local model, check that it is running |
-| GitHub 公开接口触发限流 (public GitHub API rate limit) | 60 req/h unauthenticated; fetched items are saved. Run again after reset, install [gh](https://cli.github.com) and run `gh auth login`, or set `GITHUB_TOKEN` |
+| GitHub 公开接口触发限流 (public GitHub API rate limit) | 60 req/h unauthenticated; fetched items are saved. Run again after reset to fill in the rest, install [gh](https://cli.github.com) and run `gh auth login`, or set `GITHUB_TOKEN` (environment or `.env`) |
 | 端口 … 已经有程序在用 (port in use) | press Ctrl+C in the earlier terminal, or set another `GH_RADAR_PORT` |
 | 没装 GitHub CLI (gh not installed) | fetching falls back to the public GitHub API automatically; install [gh](https://cli.github.com) and run `gh auth login` for adding projects by hand or higher quota |
 
