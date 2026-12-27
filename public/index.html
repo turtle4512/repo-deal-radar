@@ -1,0 +1,3844 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#111214">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111214">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>GitHub 雷达</title>
+<style>
+:root{
+  --bg:#111214;
+  --surface:#1a1b1f;
+  --surface-2:#24262b;
+  --text:#f5f5f7;
+  --text-2:#b7b8c0;
+  --text-3:#87888f;
+  --line:#26272b;
+  --green:#3ddc84;
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --ease-spring:cubic-bezier(.32,.72,0,1);
+  --ease-in-out:cubic-bezier(.77,0,.175,1);
+  --safe-top:env(safe-area-inset-top,0px);
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:dark;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;overscroll-behavior:none}
+body{
+  background:var(--bg);color:var(--text);
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  overscroll-behavior:none;
+}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+/* 点哪哪立刻响应：不等双击缩放，也不让长按选中按钮文字 */
+button,a,[role="button"]{touch-action:manipulation}
+button,.tab,.tabbar,.pill,.chip,.icon-btn,.switch,.seg button,.cell,.menu-item,.sheet-btn,.link-ghost,.btn-primary,.clear,.swipe-del,.grab{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+img{display:block;border:0}
+h1,h2,h3,p,ul{margin:0}
+ul{padding:0;list-style:none}
+
+/* 添加到主屏后状态栏是透明的：给非吸顶页垫一层，内容滚上去不会和时钟叠在一起；有刘海才有高度 */
+body::before{
+  content:"";position:fixed;top:0;left:0;right:0;height:var(--safe-top);z-index:26;pointer-events:none;
+  background:rgba(17,18,20,.84);-webkit-backdrop-filter:blur(22px) saturate(1.8);backdrop-filter:blur(22px) saturate(1.8);
+}
+/* 列表跟着整页滚：改成独立滚动容器后，主屏幕 App 里底栏会离底边一截 */
+.app{min-height:100dvh;padding-bottom:calc(80px + var(--safe-bottom))}
+.wrap{padding:0 18px}
+.bar{padding-top:calc(var(--safe-top) + 6px)}
+/* 发现 / 搜索页顶栏：滚动时钉在顶上，深色半透明材质，内容从下面滑过去。
+   safe-top 已算进 padding，刘海、灵动岛那一截也盖住了，不会露出白条 */
+.bar.sticky{
+  position:sticky;top:0;z-index:25;
+  padding-top:calc(var(--safe-top) + 6px);
+  background:rgba(17,18,20,.84);
+  -webkit-backdrop-filter:blur(22px) saturate(1.8);backdrop-filter:blur(22px) saturate(1.8);
+}
+/* 滚动边缘用渐隐代替一条硬分割线 */
+.bar.sticky::after{
+  content:"";position:absolute;left:0;right:0;bottom:-16px;height:16px;pointer-events:none;
+  background:linear-gradient(rgba(17,18,20,.68),rgba(17,18,20,0));
+}
+
+/* ---------- 顶栏 ---------- */
+.title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 2px}
+.brand{display:flex;align-items:center;gap:9px}
+.brand svg{width:22px;height:22px;color:var(--text)}
+.brand b{font-size:16px;font-weight:650;letter-spacing:.1px}
+.page-title{font-size:30px;font-weight:750;letter-spacing:-.02em;padding:10px 0 4px}
+.sub{color:var(--text-3);font-size:13px;line-height:1.45}
+h1.big{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.2}
+.icon-btn{
+  width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--text);
+  transition:transform 120ms var(--ease-out),background 160ms linear;
+}
+.icon-btn svg{width:21px;height:21px}
+.icon-btn:active{transform:scale(.9);background:var(--surface-2)}
+/* 视觉 38px，点击区外扩到 44px（相邻按钮间距 6px，刚好不重叠） */
+.icon-btn{position:relative}
+.icon-btn::before{content:"";position:absolute;inset:-3px}
+
+/* ---------- 分类胶囊 ---------- */
+/* 只许左右滑：不写 overflow-y 会跟着变成 auto，标签加大的点按区一撑就能上下拖 */
+.pills{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;overscroll-behavior-x:contain;padding:12px 0 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.pills::-webkit-scrollbar{display:none}
+.pill{
+  flex:0 0 auto;height:34px;padding:0 15px;border-radius:999px;background:var(--surface-2);
+  color:var(--text-2);font-size:14px;font-weight:500;display:inline-flex;align-items:center;
+  transition:background 180ms var(--ease-out),color 180ms var(--ease-out),transform 120ms var(--ease-out);
+}
+.pill{position:relative}
+.pill::before{content:"";position:absolute;inset:-5px -3px}
+.pill:active{transform:scale(.96)}
+.pill.on{background:var(--green);color:#0b1a12;font-weight:650}
+
+/* ---------- 列表 ---------- */
+.group-title{
+  display:flex;align-items:center;gap:10px;
+  font-size:14px;font-weight:650;color:var(--text);padding:10px 0 2px;
+}
+.group-title::after{content:"";flex:1;height:1px;background:var(--line)}
+.list{position:relative}
+.row{
+  position:relative;display:flex;gap:13px;padding:11px 0;align-items:center;
+  transition:opacity 120ms var(--ease-out),transform 160ms var(--ease-out);
+}
+.row::after{content:"";position:absolute;left:77px;right:0;bottom:0;height:1px;background:var(--line)}
+.row:last-child::after{display:none}
+.row:active{opacity:.62;transform:scale(.985)}
+.thumb{
+  width:64px;height:64px;border-radius:14px;flex:0 0 auto;
+  background:var(--surface);object-fit:cover;overflow:hidden;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
+}
+.row-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+.row-title{font-size:15.5px;font-weight:650;letter-spacing:-.1px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-sub{font-size:13.5px;color:var(--text-2);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-meta{display:flex;align-items:center;gap:6px;font-size:13px;line-height:1.4;color:var(--text-3)}
+.stars{color:var(--green);font-weight:650;display:inline-flex;align-items:center;gap:3px}
+.stars svg{width:12px;height:12px}
+.dot{color:#4a4b53}
+.row-rec{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.4;color:var(--text-3);margin-top:2px;min-width:0}
+.row-rec img{width:16px;height:16px;border-radius:50%;background:var(--surface-2);object-fit:cover;flex:0 0 auto}
+.rec-who{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec-tail{flex:0 0 auto;white-space:nowrap;margin-left:-3px}
+.rec-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 默认 identicon 的仓库：语言主色底 + 仓库名首字母 */
+.tile{
+  display:grid;place-items:center;font-weight:700;letter-spacing:-.5px;user-select:none;
+  font-size:28px;line-height:1;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 -14px 22px rgba(0,0,0,.14);
+}
+.dthumb.tile{font-size:32px}
+.tile:has(.tile-logo){position:relative;color:transparent!important;background:var(--surface)!important;box-shadow:none}
+.tile-logo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+.partial-note{color:var(--text-3);font-size:12.5px;line-height:1.4;margin-top:1px}
+
+/* 入场：只做 transform/opacity，一屏最多错 12 条；延迟 18ms，快得不会挡操作 */
+@keyframes rowIn{from{opacity:0;transform:translate3d(0,6px,0)}to{opacity:1;transform:none}}
+/* fill 只用 backwards：用 both 的话终态 opacity/transform 会永久盖住 .row:active 的按压反馈 */
+.stagger .row{animation:rowIn 240ms var(--ease-out) backwards;animation-delay:calc(min(var(--i,0),12) * 18ms)}
+/* 跳过屏外行的绘制。占位按四行文字的行高、间距和推荐人行的上边距估算，渲染后记住实测高度。 */
+.feed .row{content-visibility:auto;contain-intrinsic-size:auto 84px}
+.feed-more{height:1px}
+
+/* ---------- 底栏 ---------- */
+/* 通栏 + 发丝顶边 + 加大图标；选中态实心绿图标（形状内用负空间抠出细节），未选中是灰描边 */
+.tabbar{
+  position:fixed;left:0;right:0;bottom:0;z-index:30;
+  display:flex;align-items:stretch;
+  padding:7px 6px calc(7px + var(--safe-bottom));
+  background:rgba(17,18,20,.93);
+  backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);
+  border-top:.5px solid rgba(255,255,255,.09);
+  box-shadow:0 -14px 34px rgba(0,0,0,.45);
+}
+.tab{
+  flex:1;height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  color:#7a7b83;-webkit-user-select:none;user-select:none;
+  transition:color 200ms var(--ease-out);
+}
+.tab svg{width:26px;height:26px;transition:transform 160ms var(--ease-out)}
+.tab span{font-size:10.5px;line-height:1;letter-spacing:.2px;font-weight:500}
+.tab:active svg{transform:scale(.86)}
+.tab.on{color:var(--green)}
+.tab.on span{font-weight:650}
+
+/* ---------- 搜索 ---------- */
+.searchbox{
+  display:flex;align-items:center;gap:10px;height:48px;margin:16px 0 4px;padding:0 12px;
+  background:var(--surface);border-radius:14px;border:1px solid transparent;
+  transition:border-color 160ms linear,background 160ms linear;
+}
+.searchbox:focus-within{border-color:#33353b;background:#1d1f23}
+.searchbox svg{width:18px;height:18px;color:var(--text-3);flex:0 0 auto}
+.searchbox input{
+  flex:1;min-width:0;border:0;background:none;color:var(--text);font-size:16px;outline:none;
+}
+.searchbox input::placeholder{color:#7b7c84}
+.searchbox input::-webkit-search-cancel-button,.searchbox input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+.clear{
+  width:24px;height:24px;border-radius:50%;background:var(--surface-2);color:var(--text-3);
+  display:grid;place-items:center;flex:0 0 auto;
+  transition:transform 130ms var(--ease-out),background 140ms linear;
+}
+.clear:active{transform:scale(.9);background:#32343a}
+.clear{position:relative}
+.clear::before{content:"";position:absolute;inset:-10px}
+.clear svg{width:13px;height:13px}
+.result-head{display:flex;align-items:center;justify-content:space-between;padding:18px 0 2px;font-size:12.5px;color:var(--text-3)}
+.section-title{font-size:15px;font-weight:650;padding:26px 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:9px}
+.chip{
+  height:36px;padding:0 16px;border-radius:999px;background:var(--surface-2);color:#d6d7dd;font-size:14px;
+  display:inline-flex;align-items:center;gap:6px;
+  transition:transform 120ms var(--ease-out),background 180ms var(--ease-out),color 180ms var(--ease-out);
+}
+.chip:active{transform:scale(.95)}
+.chip.on{background:var(--green);color:#0b1a12;font-weight:600}
+
+/* ---------- 分段控件 ---------- */
+.seg{
+  position:relative;display:flex;margin:16px 0 6px;height:42px;border-radius:12px;background:var(--surface);
+  padding:3px;gap:2px;
+}
+.seg-thumb{
+  position:absolute;top:3px;left:3px;height:36px;border-radius:9px;background:var(--green);
+  transition:transform 260ms var(--ease-spring);
+  will-change:transform;
+}
+.seg button{position:relative;z-index:1;flex:1;border-radius:9px;font-size:14.5px;color:var(--text-2);transition:color 180ms linear;font-variant-numeric:tabular-nums}
+.seg button.on{color:#0b1a12;font-weight:650}
+.seg button span{opacity:.62;font-size:12px;margin-left:3px;font-variant-numeric:tabular-nums}
+.seg button.on span{opacity:.76}
+.seg.seg-sm{height:34px;margin:6px 0 0;border-radius:10px;padding:3px}
+.seg.seg-sm .seg-thumb{height:28px;border-radius:7.5px}
+.seg.seg-sm button{font-size:13px;border-radius:7.5px}
+
+/* ---------- 设置 ---------- */
+.section-label{font-size:12.5px;color:var(--text-3);padding:22px 2px 8px;letter-spacing:.2px}
+.card{background:var(--surface);border-radius:14px;overflow:hidden}
+.cell{display:flex;align-items:center;gap:12px;padding:13px 14px;position:relative;width:100%;text-align:left;transition:background 120ms var(--ease-out)}
+.cell + .cell::before{content:"";position:absolute;left:14px;right:0;top:0;height:1px;background:#232428}
+.cell:active{background:#1f2024}
+.cell-body{flex:1;min-width:0}
+.cell-title{font-size:15px;font-weight:500;display:flex;align-items:center;gap:7px}
+.cell-title .ct{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell-sub{font-size:12.5px;color:var(--text-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell-sub.wrap-text{white-space:normal}
+.cell-value{font-size:14px;color:var(--text-3);display:flex;align-items:center;gap:6px}
+.cell-value svg{width:15px;height:15px;color:#5f6068}
+.cell-avatar{width:40px;height:40px;border-radius:10px;background:var(--surface-2);object-fit:cover;flex:0 0 auto}
+.cell-icon{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--green)}
+.cell-icon svg{width:19px;height:19px}
+.cell-add{color:var(--green);font-size:15px;font-weight:550;justify-content:flex-start}
+.hint{font-size:12px;color:var(--text-3);padding:8px 4px 0;line-height:1.5}
+
+/* 开关 */
+.switch{
+  width:50px;height:30px;border-radius:999px;background:#33353b;position:relative;flex:0 0 auto;
+  transition:background 200ms var(--ease-out);
+}
+.switch::after{
+  content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;
+  transition:transform 240ms var(--ease-spring);
+  box-shadow:0 1px 3px rgba(0,0,0,.35);
+}
+.switch.on{background:var(--green)}
+.switch.on::after{transform:translateX(20px)}
+.switch:active::after{width:27px}
+.switch.on:active::after{transform:translateX(17px)}
+
+.mini-seg{display:flex;gap:4px;background:var(--surface-2);padding:3px;border-radius:9px}
+.mini-seg button{padding:7px 12px;border-radius:7px;font-size:13px;color:var(--text-3);transition:background 160ms linear,color 160ms linear}
+.mini-seg button.on{background:var(--green);color:#0b1a12;font-weight:600}
+
+/* ---------- 详情 ---------- */
+.detail{position:fixed;inset:0;z-index:60;pointer-events:none;visibility:hidden}
+/* 收起后整层 visibility:hidden：iPhone 主屏幕 App 偶尔不重画屏外的面板，
+   打开后状态是「在屏幕上」画面却还是列表，看不见的详情把点击全吃了。
+   每次打开从 hidden 切到 visible，逼它重画 */
+.detail.open,.detail.closing{visibility:visible}
+.detail.open{pointer-events:auto}
+.detail-panel{
+  position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column;
+  transform:translate3d(100%,0,0);touch-action:pan-y;
+  box-shadow:-18px 0 40px rgba(0,0,0,.45);
+}
+.detail.open .detail-panel{transform:translate3d(0,0,0);transition:transform 340ms var(--ease-spring)}
+.detail.closing .detail-panel{transform:translate3d(100%,0,0);transition:transform 260ms cubic-bezier(.4,0,.6,1)}
+.dbar{
+  display:flex;align-items:center;gap:8px;padding:calc(var(--safe-top) + 4px) 10px 6px;
+  position:sticky;top:0;background:rgba(17,18,20,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);z-index:2;
+}
+.dbar-title{flex:1;text-align:center;font-size:15.5px;font-weight:600}
+.dbar .icon-btn{color:var(--text)}
+.dbar .icon-btn.saved{color:var(--green)}
+.dbody{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:6px 18px calc(30px + var(--safe-bottom))}
+.dhead{display:flex;gap:14px;align-items:center;padding:8px 0 16px}
+.dthumb{width:72px;height:72px;border-radius:16px;background:var(--surface);object-fit:cover;flex:0 0 auto}
+.dhead h2{font-size:19px;font-weight:700;letter-spacing:-.02em;line-height:1.3;word-break:break-word}
+.dmeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:13px;color:var(--text-3)}
+.dmeta .stars{font-size:13.5px}
+.favbar{display:flex;gap:8px;padding:2px 0 10px}
+.favbar .chip{
+  height:34px;font-size:13.5px;padding:0 14px;background:#1d1f23;
+  border:1px solid #3d4046;color:#e9eaee;font-weight:500;
+}
+.favbar .chip.on{background:var(--green);border-color:var(--green);color:#0b1a12;font-weight:650}
+.favbar .chip.ghost{color:var(--text-3);background:transparent;border-color:#2c2e33}
+.fav-hint{color:var(--text-3);font-size:12.5px;padding:0 2px;margin-top:-2px}
+.note-wrap{padding:0 0 4px;animation:noteIn 200ms var(--ease-out) both}
+@keyframes noteIn{from{opacity:0;transform:translate3d(0,-4px,0)}to{opacity:1;transform:none}}
+.note{
+  width:100%;background:var(--surface);border:1px solid transparent;border-radius:11px;
+  padding:10px 12px;color:var(--text);font:inherit;font-size:16px;outline:none;resize:none;
+  transition:border-color 160ms linear;
+}
+.note:focus{border-color:#35373d}
+.note::placeholder{color:#7b7c84}
+.dsec{padding:14px 0 4px}
+.dsec + .dsec{border-top:1px solid var(--line);padding-top:16px}
+.dsec h3{font-size:15px;font-weight:650;color:#e9eaee;margin-bottom:8px;letter-spacing:.1px}
+.dsec p{color:#cfd0d6;font-size:14.5px;line-height:1.62}
+.points li{position:relative;padding-left:15px;color:#cfd0d6;font-size:14.5px;line-height:1.6;margin-bottom:7px}
+.points li::before{content:"";position:absolute;left:2px;top:9px;width:5px;height:5px;border-radius:50%;background:#6f7078}
+.tweet{display:flex;gap:12px;padding:14px 0;position:relative}
+.tweet + .tweet{border-top:1px solid #202125}
+.tweet img{width:44px;height:44px;border-radius:50%;background:var(--surface-2);object-fit:cover;flex:0 0 auto}
+.tweet-body{min-width:0;flex:1}
+.tweet-head{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--text-3);flex-wrap:wrap}
+.tweet-head b{color:var(--text);font-weight:600;font-size:14px}
+.tweet-text{margin-top:5px;color:#c9cad1;font-size:14px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.tweet-text a{color:#8ab4ff}
+.dfoot{padding:16px 0 6px}
+.btn-primary{
+  display:flex;align-items:center;justify-content:center;gap:9px;width:100%;height:52px;border-radius:14px;
+  background:var(--surface-2);color:var(--text);font-size:16px;font-weight:600;
+  transition:transform 130ms var(--ease-out),background 160ms linear;
+}
+.btn-primary svg{width:19px;height:19px}
+.btn-primary:active{transform:scale(.975);background:#2b2d33}
+.link-ghost{
+  display:flex;align-items:center;justify-content:center;gap:6px;height:44px;margin-top:9px;
+  border:1px solid var(--line);border-radius:12px;color:var(--text-2);font-size:14.5px;
+}
+.link-ghost:active{background:var(--surface)}
+.link-ghost svg{width:13px;height:13px}
+
+/* ---------- 排序菜单 ---------- */
+.menu-wrap{position:relative;display:flex;align-items:center;gap:6px}
+.menu-scrim{position:fixed;inset:0;z-index:40}
+.menu{
+  position:absolute;top:calc(100% + 6px);right:0;z-index:41;min-width:186px;padding:6px;
+  background:#26272c;border-radius:14px;border:1px solid #33353b;
+  box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 .5px rgba(255,255,255,.04);
+  transform-origin:top right;animation:menuIn 160ms var(--ease-out) both;
+}
+@keyframes menuIn{from{opacity:0;transform:scale(.94) translateY(-4px)}to{opacity:1;transform:none}}
+.menu-item{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
+  height:44px;padding:0 12px;border-radius:9px;font-size:15.5px;color:var(--text);text-align:left;
+  transition:background 120ms linear,transform 130ms var(--ease-out);
+}
+.menu-item:active{background:#32343a;transform:scale(.985)}
+.menu-item .tick{width:18px;height:18px;color:var(--green);opacity:0}
+.menu-item.on{font-weight:600}
+.menu-item.on .tick{opacity:1}
+.icon-btn.on{color:var(--green)}
+
+/* ---------- 设置：左滑删除 ---------- */
+.swipe{position:relative;overflow:hidden}
+.swipe + .swipe::before{content:"";position:absolute;left:14px;right:0;top:0;height:1px;background:#232428;z-index:2}
+.swipe-del{
+  position:absolute;top:0;right:0;bottom:0;width:88px;display:grid;place-items:center;
+  background:#ff453a;color:#fff;font-size:15px;font-weight:600;letter-spacing:.2px;
+  transition:filter 130ms linear;
+}
+.swipe-del:active{filter:brightness(.88)}
+.swipe-fg{
+  position:relative;z-index:1;background:var(--surface);touch-action:pan-y;will-change:transform;
+}
+.swipe-fg .cell{background:transparent}
+.swipe.open .swipe-fg{transform:translate3d(-88px,0,0)}
+.swipe.settle .swipe-fg{transition:transform 240ms var(--ease-spring)}
+.swipe.dragging .swipe-fg{transition:none}
+.blogger-hint{display:flex;align-items:center;gap:6px}
+
+/* 空状态 / 页脚 */
+.empty{padding:56px 0;text-align:center;color:var(--text-3);font-size:14px}
+.empty b{display:block;color:var(--text-2);font-size:15px;font-weight:600;margin-bottom:6px}
+.foot{padding:26px 0 10px;text-align:center;color:#75767e;font-size:12px}
+
+/* ---------- 收藏项目（打字 / 截图） ---------- */
+/* 候选列表：一行一个项目，点一下就是收藏它 */
+.pick{
+  display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:11px 2px;
+  transition:opacity 120ms var(--ease-out),transform 160ms var(--ease-out);
+}
+.pick + .pick{border-top:1px solid var(--line)}
+.pick:active{opacity:.62;transform:scale(.985)}
+.pick .thumb{width:48px;height:48px;border-radius:12px;font-size:21px}
+.pick-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+.pick-main .row-title{font-size:15px}
+.pick-main .row-sub{font-size:13px}
+.ocr{
+  margin:10px 2px 0;max-height:78px;overflow:auto;-webkit-overflow-scrolling:touch;
+  font-size:12px;line-height:1.55;color:var(--text-3);white-space:pre-wrap;word-break:break-word;
+  animation:noteIn 200ms var(--ease-out) both;
+}
+.ocr b{display:block;color:var(--text-2);font-size:11.5px;font-weight:600;letter-spacing:.2px;margin-bottom:3px}
+.sheet-list{margin:14px 0 0}
+.sheet h3 + .st.tight{padding-bottom:0}
+
+/* toast */
+.toast{
+  position:fixed;left:50%;bottom:calc(78px + var(--safe-bottom));transform:translate(-50%,10px);
+  background:#2a2c31;color:#f0f1f3;font-size:13px;padding:9px 16px;border-radius:999px;
+  width:max-content;max-width:calc(100vw - 32px);text-align:center;
+  opacity:0;pointer-events:none;transition:opacity 130ms linear,transform 160ms var(--ease-out);z-index:90;
+}
+/* 进场稍慢、退场更快（慢在告知，快在系统回应） */
+.toast.show{opacity:1;transform:translate(-50%,0);transition:opacity 160ms linear,transform 220ms var(--ease-out)}
+
+/* ---------- 立即抓取 ---------- */
+/* 图标转圈：短周期，同一次抓取里看到的圈数更多，主观上更快 */
+.icon-btn.spinning{color:var(--green)}
+.icon-btn.spinning svg{animation:iconSpin 760ms linear infinite}
+.icon-btn[disabled]{cursor:default;opacity:.85}
+@keyframes iconSpin{to{transform:rotate(360deg)}}
+/* 抓取状态小字：出现时淡入 + 轻微下移，不抢顶栏的视线 */
+.fetch-note{
+  display:flex;align-items:center;gap:6px;padding:2px 2px 0;
+  font-size:12.5px;line-height:1.5;color:var(--text-3);
+  transition:opacity 200ms linear;
+}
+.fetch-note[hidden]{display:none}
+.fetch-note::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--text-3);flex:0 0 auto}
+.fetch-note.run::before{background:var(--green);animation:notePulse 1.4s var(--ease-in-out) infinite}
+.fetch-note.done{color:var(--text-2)}
+.fetch-note.done::before{background:var(--green)}
+.fetch-note.err{color:#ff9a92}
+.fetch-note.err::before{background:#ff453a}
+@keyframes notePulse{0%,100%{opacity:.35}50%{opacity:1}}
+
+/* ---------- 底部弹层 ---------- */
+.scrim{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.55);opacity:0;transition:opacity 220ms linear;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+.scrim.show{opacity:1}
+.sheet{
+  position:fixed;left:0;right:0;bottom:0;z-index:81;
+  background:#111214;border-top:.5px solid rgba(255,255,255,.1);border-radius:22px 22px 0 0;
+  padding:8px 18px calc(18px + var(--safe-bottom));
+  box-shadow:0 -24px 60px rgba(0,0,0,.6);
+  transform:translate3d(0,100%,0);will-change:transform;touch-action:none;
+}
+.sheet.show{transition:transform 380ms var(--ease-spring);transform:none}
+/* 键盘上来的那几百毫秒：跟手一点，用短过渡贴着输入法的动画走 */
+.sheet.kb{transition:transform 150ms var(--ease-out)}
+.sheet.dragging{transition:none}
+.sheet.kb.dragging{transition:none}
+.sheet.closing{transition:transform 220ms cubic-bezier(.4,0,.6,1)}
+.sheet.kb.closing{transition:transform 220ms cubic-bezier(.4,0,.6,1)}
+.grab{width:36px;height:4px;border-radius:999px;background:rgba(255,255,255,.22);margin:2px auto 14px}
+.sheet h3{font-size:17.5px;font-weight:650;letter-spacing:-.2px;padding:0 2px}
+.sheet .st{font-size:13px;color:var(--text-3);line-height:1.55;padding:7px 2px 0}
+.field{
+  display:flex;align-items:center;height:50px;margin:18px 0 2px;padding:0 14px;
+  background:#1c1d21;border:1px solid #2c2e33;border-radius:13px;
+  transition:border-color 160ms linear,background 160ms linear;
+}
+.field:focus-within{border-color:#3c3f46;background:#202126}
+.field input{flex:1;min-width:0;border:0;background:none;outline:none;color:var(--text);font-size:16px;letter-spacing:.2px}
+.field input::placeholder{color:#7b7c84}
+.sheet-err{color:#ff9a92;font-size:13px;line-height:1.45;padding:8px 2px 0}
+.sheet-err[hidden]{display:none}
+.sheet-row{display:flex;gap:10px;margin-top:18px}
+.sheet-btn{
+  flex:1;height:50px;border-radius:14px;font-size:16px;font-weight:600;
+  display:flex;align-items:center;justify-content:center;
+  transition:transform 110ms var(--ease-out),opacity 160ms linear,background 160ms linear;
+}
+.sheet-btn:active{transform:scale(.975)}
+.sheet-btn.ghost{background:#1c1d21;color:#e7e8ec;border:1px solid #2c2e33}
+.sheet-btn.go{background:var(--green);color:#0b1a12}
+.sheet-btn.go[disabled]{opacity:.4}
+.sheet-btn.danger{background:#ff453a;color:#fff}
+
+/* ---------- 标题切换 / 羊毛雷达 ---------- */
+.brand-switch{
+  display:inline-flex;align-items:center;gap:8px;padding:4px 9px 4px 4px;border-radius:12px;
+  transition:background 140ms linear,transform 120ms var(--ease-out);text-align:left;
+}
+.brand-switch svg{width:21px;height:21px;color:var(--text);flex:0 0 auto}
+.brand-switch b{font-size:16px;font-weight:650;letter-spacing:.1px;white-space:nowrap}
+.brand-switch .swap{width:15px;height:15px;color:var(--text-3);margin-left:1px}
+.brand-switch.big{padding:2px 10px 2px 2px;margin-left:-2px}
+.brand-switch.big b{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.2}
+.brand-switch.big svg:first-child{width:23px;height:23px}
+.brand-switch:active{transform:scale(.97);background:var(--surface-2)}
+.deal-pills-top{padding:6px 0 3px}
+.deal-pills-top .pill{height:30px;padding:0 13px;font-size:13.5px}
+.subpills{padding:2px 0 6px}
+.subpills .pill{height:27px;padding:0 11px;font-size:12.5px;background:#1c1d21;color:var(--text-2)}
+.subpills .pill.on{background:var(--green);color:#0b1a12;font-weight:650}
+.pills .pill small{font-size:11px;opacity:.68;margin-left:4px;font-weight:500;font-variant-numeric:tabular-nums}
+.pills .pill.on small{opacity:.78;color:#0b1a12}
+
+/* ---------- 羊毛雷达列表（沿用 GitHub 雷达 .row 骨架） ---------- */
+.deal-row{cursor:pointer;padding:9px 0}
+.deal-row .row-cover{position:absolute;inset:0;z-index:1;border-radius:10px}
+.deal-row.expired{opacity:.66}
+/* 按的是复制码：整行不跟着变暗缩小（.row:active 会冒泡命中，这里压回去） */
+.deal-row:active:has(.deal-code-pill:active){opacity:1;transform:none}
+.deal-row.expired:active:has(.deal-code-pill:active){opacity:.66}
+.deal-row-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.deal-row-top .row-title{flex:1;min-width:0;display:flex;align-items:baseline;gap:5px}
+.deal-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.deal-plan{font-size:13px;font-weight:500;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 0;min-width:2.6em}
+.deal-tags{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
+.deal-tag{
+  font-size:11px;font-weight:600;line-height:1;padding:3.5px 7px;border-radius:999px;
+  white-space:nowrap;letter-spacing:.1px;
+}
+.deal-tag.working{background:var(--green);color:#0b1a12;font-weight:650}
+.deal-tag.official{background:rgba(61,220,132,.14);color:#5ce69a}
+.deal-tag.third_party{background:rgba(255,159,10,.15);color:#ffc78a}
+.deal-tag.unverified{background:var(--surface-2);color:#a5a6b0}
+.deal-tag.dead{background:rgba(255,69,58,.16);color:#ffb4ae}
+.deal-tag.expired{background:#25262b;color:#9b9ca3}
+.deal-sub{
+  font-size:13px;line-height:1.38;
+  white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;
+}
+.deal-meta{flex-wrap:wrap;gap:6px;margin-top:2px;font-variant-numeric:tabular-nums}
+.deal-code-pill{
+  position:relative;z-index:2;flex:0 1 auto;min-width:0;
+  display:inline-flex;align-items:center;gap:5px;
+  height:23px;padding:0 7px;border-radius:6px;
+  background:#202227;border:1px solid #32343c;color:var(--text);
+  font-size:12px;line-height:1;font-variant-numeric:tabular-nums;
+  transition:transform 120ms var(--ease-out),background 140ms linear,border-color 140ms linear;
+}
+.deal-code-pill::before{content:"";position:absolute;inset:-4px -3px}
+.deal-code-pill:active{transform:scale(.96);background:#2a2c33}
+.deal-code-pill code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;font-weight:600;
+  letter-spacing:.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:136px;
+}
+.deal-code-pill span{color:var(--green);font-size:11px;font-weight:600;flex:0 0 auto}
+.deal-dl{color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 0 auto}
+.deal-dl.soon{color:#ffc78a;font-weight:550}
+.deal-dl.muted{color:var(--text-3)}
+.deal-avatars{display:inline-flex;align-items:center;flex:0 0 auto;margin-right:1px}
+.deal-avatars img,.deal-av-fallback{
+  width:17px;height:17px;border-radius:50%;flex:0 0 auto;
+  border:1.5px solid var(--bg);background:var(--surface-2);object-fit:cover;
+}
+.deal-avatars img + img,.deal-avatars img + .deal-av-fallback,.deal-avatars .deal-av-fallback + img,.deal-avatars .deal-av-fallback + .deal-av-fallback{margin-left:-5px}
+.deal-av-fallback{
+  display:inline-grid;place-items:center;font-size:9.5px;font-weight:700;color:var(--text-2);line-height:1;
+}
+.deal-rec-count{color:var(--text-2);font-weight:550;font-variant-numeric:tabular-nums;white-space:nowrap}
+.deal-row .row-fav{flex:0 0 auto;white-space:nowrap}
+
+/* ---------- 羊毛详情页扩展 ---------- */
+.dsec p,.points li,.deal-steps li,.tweet-text,.deal-risk{max-width:65ch}
+.deal-detail-codes{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
+.code-box{
+  display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 11px;border-radius:11px;
+  background:#202227;border:1px solid #30323a;color:var(--text);max-width:100%;
+  transition:transform 120ms var(--ease-out),background 140ms linear;
+}
+.code-box:active{transform:scale(.97);background:#282a30}
+.code-box .code-label{font-size:11px;color:var(--text-3);flex:0 0 auto}
+.code-box b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;letter-spacing:.3px;word-break:break-all;text-align:left}
+.code-box .copy-hint{font-size:11px;color:var(--green);font-weight:600;flex:0 0 auto}
+.deal-risk{margin:10px 0 0;font-size:12.5px;line-height:1.55;color:#ffc78a;background:rgba(255,159,10,.09);border:1px solid rgba(255,159,10,.18);border-radius:10px;padding:8px 10px}
+.deal-detail-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:10px 10px;
+  font-size:13.5px;line-height:1.5;color:#cfd0d6;font-variant-numeric:tabular-nums;
+}
+.deal-detail-grid > div{background:var(--surface);border-radius:12px;padding:10px 12px;min-width:0;word-break:break-word}
+.deal-detail-grid span{display:block;font-size:11.5px;color:var(--text-3);margin-bottom:3px}
+.deal-steps{margin:0;padding-left:20px;color:#cfd0d6;font-size:14.5px;line-height:1.62;list-style:decimal}
+.deal-steps li{margin-bottom:7px;word-break:break-word}
+.deal-steps li::marker{color:var(--text-3);font-variant-numeric:tabular-nums;font-weight:600}
+.tweet-av-fallback{
+  width:44px;height:44px;border-radius:50%;flex:0 0 auto;background:var(--surface-2);
+  color:var(--text-2);font-size:16px;font-weight:700;display:grid;place-items:center;
+}
+.claim-pill{
+  font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;line-height:1.3;
+  background:var(--surface-2);color:var(--text-3);
+}
+.claim-pill.received{background:rgba(61,220,132,.14);color:#5ce69a}
+.claim-pill.failed{background:rgba(255,69,58,.15);color:#ffb4ae}
+.claim-pill.official{background:rgba(138,180,255,.14);color:#9cc2ff}
+.tweet-src-link{
+  display:inline-flex;align-items:center;gap:4px;margin-top:6px;
+  font-size:12.5px;color:#8ab4ff;
+}
+.tweet-src-link svg{width:12px;height:12px}
+.btn-primary.go{background:var(--green);color:#0b1a12;font-weight:650}
+.btn-primary.go:active{transform:scale(.975);filter:brightness(.94);background:var(--green)}
+.btn-primary.warn{background:#3a2f1c;color:#ffd18a;border:1px solid #5a4523}
+.btn-primary.warn:active{transform:scale(.975);background:#463922}
+.btn-primary.disabled{opacity:.5;cursor:default;pointer-events:none}
+.sources-more{margin-top:10px;width:100%}
+
+/* 仅精确指针设备启用悬停态，避免触屏粘滞 hover */
+@media (hover:hover) and (pointer:fine){
+  .row:hover{background:rgba(255,255,255,.025);border-radius:10px}
+  .pill:hover:not(.on){background:#2c2e34;color:var(--text)}
+  .subpills .pill:hover:not(.on){background:#25272d;color:var(--text)}
+  .chip:hover:not(.on){background:#2c2e34}
+  .icon-btn:hover{background:var(--surface-2)}
+  .brand-switch:hover{background:var(--surface)}
+  .menu-item:hover{background:#303238}
+  .deal-code-pill:hover{background:#292b32;border-color:#444752}
+  .code-box:hover{background:#282a30}
+  .btn-primary:hover{background:#2c2e35}
+  .btn-primary.go:hover{filter:brightness(1.04);background:var(--green)}
+  .btn-primary.warn:hover{background:#473a22}
+  .link-ghost:hover{background:var(--surface)}
+  .cell:hover{background:#1f2024}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0ms!important;transition-duration:1ms!important}
+  .detail-panel{transition:none!important}
+  /* 减轻而不是全禁：位移/缩放/弹簧去掉，保留帮助理解状态的透明度、颜色过渡 */
+  .row,.pill,.chip,.icon-btn,.btn-primary,.link-ghost,.sheet-btn,.tab svg,.clear,.menu-item,.tile,.brand-switch,.code-box,.deal-code-pill{transform:none!important}
+  .toast{transition:opacity 160ms linear!important}
+  .scrim{transition:opacity 160ms linear!important}
+  /* 无限循环的动画不能被压成 1ms（会变频闪）：转圈、呼吸点直接停，靠颜色 + 文字表达“进行中” */
+  .icon-btn.spinning svg,.fetch-note.run::before{animation:none!important}
+  .switch,.switch::after{transition:background 140ms linear!important}
+  .switch.on::after{transform:translateX(20px)!important}
+}
+/* 不透明偏好：材质改实底，不叠模糊 */
+@media (prefers-reduced-transparency:reduce){
+  .tabbar,.bar.sticky,.dbar,body::before{background:#111214!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  .scrim{-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div id="view"></div>
+</div>
+<!-- 底栏放在滚动容器外面：iPhone 上 fixed 元素放进滚动容器里会被抬高 -->
+<nav class="tabbar" id="tabbar" aria-label="主导航"></nav>
+<div class="detail" id="detail" aria-hidden="true"><div class="detail-panel" id="dpanel"></div></div>
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-hidden="true"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+
+/* ---------------------------------------------------------------- 常量 / 工具 */
+const CATS = ["全部", "AI 工具", "效率", "开发", "游戏", "苹果", "其他"];
+const TABS = [
+  {id:"home", label:"发现", path:"#/"},
+  {id:"search", label:"搜索", path:"#/search"},
+  {id:"favorites", label:"收藏", path:"#/favorites"},
+  {id:"settings", label:"设置", path:"#/settings"},
+];
+const SORTS = [
+  {id:"latest", label:"最新"},
+  {id:"stars", label:"星数最多"},
+  {id:"likes", label:"点赞最多"},
+  {id:"recommenders", label:"推荐人数最多"},
+];
+const DEAL_SORTS = [
+  {id:"latest", label:"最新"},
+  {id:"recommenders", label:"推荐人数最多"},
+  {id:"deadline", label:"截止最近"},
+  {id:"sources", label:"讨论最多"},
+];
+const DEAL_SCOPES = [
+  {id:"limited", label:"限时优惠"},
+  {id:"evergreen", label:"长期免费"},
+  {id:"all", label:"全部"},
+];
+const ICON = {
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+  star:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5 6.1 20.6l1.2-6.5L2.5 9.5l6.6-.9z"/></svg>',
+  home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.3"/><circle cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/></svg>',
+  homeFill:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="currentColor"/><circle cx="12" cy="12" r="4.5" fill="#111214"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><path d="M12 12l5.6-5.6" stroke="#111214" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  searchFill:'<svg viewBox="0 0 24 24"><circle cx="10.6" cy="10.6" r="6.4" fill="currentColor"/><circle cx="10.6" cy="10.6" r="2.7" fill="#111214"/><path d="M15.3 15.3l4.6 4.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  gearFill:'<svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 14.5a7.6 7.6 0 0 0 0-5l1.5-1.2-1.7-2.9-1.8.7a7.6 7.6 0 0 0-4.3-2.5L12.8 2h-3.4l-.3 1.6a7.6 7.6 0 0 0-4.3 2.5l-1.8-.7L1.3 8.3l1.5 1.2a7.6 7.6 0 0 0 0 5l-1.5 1.2 1.7 2.9 1.8-.7a7.6 7.6 0 0 0 4.3 2.5l.3 1.6h3.4l.3-1.6a7.6 7.6 0 0 0 4.3-2.5l1.8.7 1.7-2.9z"/><circle cx="12" cy="12" r="3.2" fill="#111214"/></svg>',
+  bookmark:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.8h11a.7.7 0 0 1 .7.7v15.6l-6.2-4-6.2 4V4.5a.7.7 0 0 1 .7-.7z"/></svg>',
+  bookmarkFill:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.5 3.8h11a.7.7 0 0 1 .7.7v15.6l-6.2-4-6.2 4V4.5a.7.7 0 0 1 .7-.7z"/></svg>',
+  gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 14.5a7.6 7.6 0 0 0 0-5l1.5-1.2-1.7-2.9-1.8.7a7.6 7.6 0 0 0-4.3-2.5L12.8 2h-3.4l-.3 1.6a7.6 7.6 0 0 0-4.3 2.5l-1.8-.7L1.3 8.3l1.5 1.2a7.6 7.6 0 0 0 0 5l-1.5 1.2 1.7 2.9 1.8-.7a7.6 7.6 0 0 0 4.3 2.5l.3 1.6h3.4l.3-1.6a7.6 7.6 0 0 0 4.3-2.5l1.8.7 1.7-2.9z"/></svg>',
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>',
+  close:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  chevron:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  github:'<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>',
+  sort:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h10M4 12h7M4 17h4"/><path d="M17.5 5.5v13M17.5 18.5l3-3M17.5 18.5l-3-3"/></svg>',
+  refresh:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 12a8.4 8.4 0 1 1 2.5 6"/><path d="M3.6 20.4V15h5.4"/></svg>',
+  tick:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>',
+  ext:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  tag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.2V4.6a1.1 1.1 0 0 1 1.1-1.1h7.6l8.1 8.1a1.4 1.4 0 0 1 0 2L12.6 21.3a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg>',
+  swap:'<svg class="swap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15M15.5 4.5L19 8l-3.5 3.5M20 16H5M8.5 12.5L5 16l3.5 3.5"/></svg>',
+};
+
+const esc = (s) => String(s == null ? "" : s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+
+function fmtStars(n){
+  n = Number(n) || 0;
+  if (n >= 1000){
+    const k = n / 1000;
+    const txt = k >= 100 ? String(Math.round(k)) : k >= 10 ? String(Math.round(k)) : k.toFixed(1).replace(/\.0$/,"");
+    return txt + "k";
+  }
+  return String(n);
+}
+
+function relTime(iso){
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (!isFinite(t)) return "";
+  const diff = Date.now() - t;
+  const m = Math.round(diff / 60000);
+  if (m < 1) return "刚刚";
+  if (m < 60) return m + " 分钟前";
+  const h = Math.round(m / 60);
+  if (h < 24) return h + " 小时前";
+  const d = Math.round(h / 24);
+  if (d < 7) return d + " 天前";
+  const dt = new Date(t);
+  if (dt.getFullYear() !== new Date().getFullYear()){
+    return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+  }
+  return (dt.getMonth() + 1) + " 月 " + dt.getDate() + " 日";
+}
+
+function dayBucket(iso){
+  if (!iso) return "更早";
+  const now = new Date();
+  const d = new Date(iso);
+  const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((startOf(now) - startOf(d)) / 86400000);
+  if (days <= 0) return "今天";
+  if (days === 1) return "昨天";
+  if (days < 7) return "本周";
+  return "更早";
+}
+
+function maxLikes(it){
+  const t = it.tweets || [];
+  return t.length ? Math.max.apply(null, t.map(x => Number(x.likes) || 0)) : 0;
+}
+
+/* 显示门槛（设置里的 min_faves）：只影响页面显示，不影响抓取。
+   规则：项目里最高赞推文低于门槛、且没有订阅博主推荐过的推文 → 不显示；门槛 0 全显示。*/
+function minLikes(){
+  const n = Number((S.state.settings || {}).min_faves);
+  return isFinite(n) && n > 0 ? n : 0;
+}
+
+function followedHandles(){
+  return (((S.state.settings || {}).bloggers) || [])
+    .filter(b => b && b.enabled !== false)
+    .map(b => String(b.handle || "").replace(/^@/, "").toLowerCase())
+    .filter(Boolean);
+}
+
+function passesMinLikes(it, n, handles){
+  if (!n) return true;
+  if (maxLikes(it) >= n) return true;
+  const hs = handles || followedHandles();
+  return (it.tweets || []).some(t => hs.indexOf(String(t.handle || "").toLowerCase()) >= 0);
+}
+
+function visibleItems(items){
+  const n = minLikes();
+  if (!n) return { list: items, hidden: 0 };
+  const hs = followedHandles();
+  const list = items.filter(it => passesMinLikes(it, n, hs));
+  return { list, hidden: items.length - list.length };
+}
+
+// 和 server.py sort_items 同一口径：主键降序，并列按最新、再按仓库名
+function sortItems(items, sort){
+  const out = items.slice().sort((a, b) => String(a.repo || "").localeCompare(String(b.repo || "")));
+  out.sort((a, b) => String(b.latest_at || "").localeCompare(String(a.latest_at || "")));
+  if (sort === "stars") out.sort((a, b) => (Number(b.stars) || 0) - (Number(a.stars) || 0));
+  else if (sort === "likes") out.sort((a, b) => maxLikes(b) - maxLikes(a));
+  else if (sort === "recommenders") out.sort((a, b) => (b.recommenders || []).length - (a.recommenders || []).length);
+  return out;
+}
+
+// t.co 短链只是噪音（指向仓库/配图），正文里去掉；去完是空就保留原文
+function cleanTweet(text){
+  const c = String(text || "").replace(/\s*https?:\/\/t\.co\/\w+/g, "").replace(/[\s\u{1F449}\u{1F447}]+$/u, "").replace(/\n{3,}/g, "\n\n").trim();
+  return c || text;
+}
+
+function tweetLink(t){ return t.url || ("https://x.com/i/status/" + t.id); }
+
+/* ---------------------------------------------------------------- 状态 */
+const store = {
+  read(){ try { return JSON.parse(localStorage.getItem("gh-radar") || "{}"); } catch(e){ return {}; } },
+  write(v){ try { localStorage.setItem("gh-radar", JSON.stringify(v)); } catch(e){} },
+};
+const S = {
+  data: null,
+  state: { favorites:{}, settings:{} },
+  mode: "gh",
+  view: "home",
+  cat: "全部",
+  query: "",
+  favFilter: "all",
+  baseView: "home",
+  recent: (store.read().recent || []),
+  sort: (store.read().sort || "latest"),
+  // 羊毛雷达
+  dealScope: "limited",
+  dealCat: "全部",
+  dealProduct: "全部",
+  dealSort: (store.read().dealSort || "latest"),
+  dealQuery: "",
+  dealFavFilter: "all",
+  dealRecent: (store.read().dealRecent || []),
+  dealMenuOpen: false,
+  dealSettingsProdsExpanded: false,
+  menuOpen: false,
+  animate: true,
+  current: null,
+  currentKind: "",
+  pendingScroll: null,
+  // 立即抓取的状态：msg 是顶栏小字，running 决定图标转不转、按钮禁不禁
+  fetch: { running: false, msg: "", tone: "", polling: false, doneAt: 0 },
+};
+let DEALS = null;
+let DEALS_ERROR = "";
+let feedMin = 0;
+const scrollMem = {};
+
+const tabbar = document.getElementById("tabbar");
+const viewEl = document.getElementById("view");
+const detailEl = document.getElementById("detail");
+const dpanel = document.getElementById("dpanel");
+const toastEl = document.getElementById("toast");
+
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toastEl.classList.remove("show"), 1400);
+}
+
+async function api(path, body){
+  const res = await fetch(path, body ? {
+    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body),
+  } : undefined);
+  if (!res.ok){
+    const why = await res.json().catch(() => null);   // 服务端说了原因就用它的话
+    throw new Error((why && why.error) || "HTTP " + res.status);
+  }
+  return res.json();
+}
+
+async function saveState(patch, opts){
+  S.state = Object.assign({}, S.state, patch.favorites ? { favorites: patch.favorites } : {},
+                          patch.settings ? { settings: Object.assign({}, S.state.settings, patch.settings) } : {});
+  try {
+    S.state = await api("/api/state", patch);
+    applyManual();   // 收藏变了，手动收藏的项目要不要留在列表里跟着变
+    if (!(opts && opts.quiet)) toast("已保存");
+  } catch (e){
+    if (!(opts && opts.quiet)) toast("已保存（本地）");
+  }
+}
+
+/* ---------------------------------------------------------------- 收藏 */
+function favOf(repo){ return (S.state.favorites || {})[repo] || null; }
+
+function setFav(repo, status, note, quiet){
+  const favs = Object.assign({}, S.state.favorites || {});
+  if (!status){
+    delete favs[repo];
+  } else {
+    const prev = favs[repo] || {};
+    favs[repo] = { status, note: note != null ? note : (prev.note || ""), at: new Date().toISOString() };
+  }
+  saveState({ favorites: favs }, quiet ? { quiet: true } : null);
+  return favs[repo] || null;
+}
+
+/* ---------------------------------------------------------------- 手动收藏的数据 */
+/* 不靠推文收集进来的项目（打字 / 截图认出来的）存在 state.manual_repos 里。
+   data.json 里没有它们，启动/收藏后把它们拼进 S.data.items，收藏页、详情页、搜索就能像普通项目一样用。*/
+let RAW = null;
+function mergeManual(items){
+  const manual = (S.state && S.state.manual_repos) || {};
+  const favs = (S.state && S.state.favorites) || {};
+  const known = new Set(items.map(it => String(it.repo || "").toLowerCase()));
+  const extra = Object.keys(manual)
+    .filter(repo => favs[repo] && !known.has(repo.toLowerCase()))
+    .map(repo => {
+      const rec = manual[repo] || {};
+      return Object.assign({}, rec, {
+        repo,
+        summary: rec.gh_desc || rec.summary || "（手动收藏）",
+        manual: true,
+        tweets: [], recommenders: [], points: [],
+        latest_at: rec.at || "",
+      });
+    });
+  return items.concat(extra);
+}
+function applyManual(){
+  if (!RAW) return;
+  S.data = Object.assign({}, RAW, { items: mergeManual(RAW.items || []) });
+}
+
+/* ---------------------------------------------------------------- 图标 */
+const LANG_COLOR = {
+  "Python":"#3572A5","JavaScript":"#f1e05a","TypeScript":"#3178c6","Swift":"#F05138","Rust":"#dea584",
+  "Dart":"#00B4AB","Kotlin":"#A97BFF","Go":"#00ADD8","Jupyter Notebook":"#DA5B0B","HTML":"#e34c26",
+  "C++":"#f34b7d","Ruby":"#CC342D","C#":"#178600","CSS":"#663399","C":"#555555","Shell":"#89e051",
+  "Vue":"#41b883","TeX":"#3D6117","PowerShell":"#012456","Java":"#b07219","PHP":"#4F5D95","Lua":"#000080",
+  "Zig":"#ec915c","Svelte":"#ff3e00","Objective-C":"#438eff","Scala":"#c22d40","Dockerfile":"#384d54",
+};
+function tileStyle(it){
+  const c = LANG_COLOR[it.language] || "#4b5563";
+  const n = parseInt(c.slice(1), 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return "background:" + c + ";color:" + (lum > 0.62 ? "rgba(17,18,20,.82)" : "#fff");
+}
+function tileHTML(it, cls){
+  const ch = String(it.name || it.repo.split("/").pop() || "?").replace(/^[^A-Za-z0-9\u4e00-\u9fa5]+/, "").slice(0, 1).toUpperCase() || "#";
+  return '<div class="' + cls + ' tile" style="' + tileStyle(it) + '" aria-hidden="true">' + esc(ch) + '</div>';
+}
+function thumbHTML(it, cls, lazy){
+  if (!it.icon) return tileHTML(it, cls);
+  const size = cls === "dthumb" ? 72 : 64;
+  return '<img class="' + cls + '" src="' + esc(it.icon) + '" alt="" width="' + size + '" height="' + size + '"' + (lazy ? ' loading="lazy"' : '') + ' decoding="async" data-icon-repo="' + esc(it.repo) + '">';
+}
+// 图挂了也退回字母方块/头像首字，不留空白
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (!img || img.tagName !== "IMG") return;
+  if (img.dataset.iconRepo){
+    const it = ((S.data && S.data.items) || []).find(x => x.repo === img.dataset.iconRepo);
+    if (!it) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = tileHTML(it, img.className);
+    img.replaceWith(tmp.firstChild);
+    return;
+  }
+  if (img.dataset.avFallback){
+    const span = document.createElement("span");
+    span.className = "deal-av-fallback";
+    span.setAttribute("aria-hidden", "true");
+    span.textContent = img.dataset.avFallback;
+    img.replaceWith(span);
+    return;
+  }
+  if (img.dataset.detailAvFallback){
+    const div = document.createElement("div");
+    div.className = "tweet-av-fallback";
+    div.setAttribute("aria-hidden", "true");
+    div.textContent = img.dataset.detailAvFallback;
+    img.replaceWith(div);
+  }
+}, true);
+
+/* ---------------------------------------------------------------- 列表项 */
+function rowFavHTML(fav){
+  return fav ? '<span class="dot row-fav">·</span><span class="row-fav">' +
+    (fav.status === "want" ? "想试" : "已试过") + '</span>' : "";
+}
+
+function rowHTML(it, i, opts){
+  const tweets = it.tweets || [];
+  const recs = it.recommenders || [];
+  const first = recs[0] || (tweets[0] && tweets[0].handle) || "";
+  const n = recs.length;
+  // 手动收藏的项目没有推文：推荐人那行改成「手动收藏 + 收藏时间」
+  const who = it.manual ? "手动收藏" : (n > 1 ? "@" + first + " 等 " + n + " 人" : "@" + first + " 推荐");
+  // fa = 首个推荐人的头像（精简索引里现成带；整份 item 里没有就现找）
+  const avatar = it.manual ? "" : (it.fa || ((tweets.find(t => t.handle === first) || tweets[0] || {}).avatar || ""));
+  const likes = Math.max.apply(null, [0].concat(tweets.map(t => t.likes || 0)));
+  const fav = favOf(it.repo);
+  const noteLine = (opts && opts.note && fav && fav.note)
+    ? '<div class="row-rec"><span class="rec-note">备注：' + esc(fav.note) + '</span></div>' : "";
+  const tail = it.manual
+    ? '· ' + esc(relTime(it.latest_at)) + '收藏'
+    : '· ' + esc(relTime(it.latest_at)) + ' · ' + likes + ' 赞';
+  return (
+    '<a class="row" style="--i:' + i + '" href="#/r/' + esc(it.repo) + '">' +
+      thumbHTML(it, "thumb", true) +
+      '<div class="row-main">' +
+        '<div class="row-title">' + esc(it.repo) + '</div>' +
+        '<div class="row-sub">' + esc(it.summary) + '</div>' +
+        '<div class="row-meta">' +
+          '<span class="stars">' + ICON.star + fmtStars(it.stars) + '</span>' +
+          (it.language ? '<span class="dot">·</span><span>' + esc(it.language) + '</span>' : '') +
+          rowFavHTML(fav) +
+        '</div>' +
+        '<div class="row-rec">' +
+          (avatar ? '<img src="' + esc(avatar) + '" alt="" width="16" height="16" loading="lazy" decoding="async">' : '') +
+          '<span class="rec-who">' + esc(who) + '</span>' +
+          '<span class="rec-tail">' + esc(tail) + '</span>' +
+        '</div>' + noteLine +
+      '</div>' +
+    '</a>'
+  );
+}
+
+/* ---------------------------------------------------------------- 视图 */
+function pathFor(mode, name){
+  if (mode === "deals") return name === "home" ? "#/deals" : "#/deals/" + name;
+  return name === "home" ? "#/" : "#/" + name;
+}
+
+function renderTabbar(){
+  const active = S.view === "detail" ? S.baseView : S.view;
+  const iconOf = (id, on) => id === "home" ? (on ? ICON.homeFill : ICON.home)
+    : id === "search" ? (on ? ICON.searchFill : ICON.search)
+    : id === "favorites" ? (on ? ICON.bookmarkFill : ICON.bookmark)
+    : (on ? ICON.gearFill : ICON.gear);
+  tabbar.innerHTML = TABS.map(t =>
+    '<a class="tab' + (active === t.id ? " on" : "") + '" href="' + pathFor(S.mode, t.id) + '"' +
+      (active === t.id ? ' aria-current="page"' : '') + '>' +
+      iconOf(t.id, active === t.id) +
+      '<span>' + t.label + '</span></a>'
+  ).join("");
+}
+
+function brandTitle(mode, big){
+  const deals = (mode || S.mode) === "deals";
+  return '<button class="brand brand-switch' + (big ? " big" : "") + '" data-act="switch-mode" ' +
+    'aria-label="切换到' + (deals ? "GitHub 雷达" : "羊毛雷达") + '" title="点一下切换">' +
+    (deals ? ICON.tag : ICON.github) +
+    '<b>' + (deals ? "羊毛雷达" : "GitHub 雷达") + '</b>' + ICON.swap + '</button>';
+}
+
+function brandRow(mode){
+  const deals = (mode || S.mode) === "deals";
+  return '<div class="title-row"><div class="brand">' + brandTitle(mode || S.mode, false) + '</div></div>' +
+    '<p class="sub">' + (deals ? "收录 AI 优惠码、免费额度、试用和学生/开源福利"
+                               : "收集 X 上中文推文推荐的 GitHub 项目") + '</p>';
+}
+
+function sortLabel(id){
+  const f = SORTS.find(x => x.id === id);
+  return f ? f.label : "最新";
+}
+
+function sortMenuHTML(){
+  return '<button class="icon-btn' + (S.sort !== "latest" ? " on" : "") + '" data-act="toggle-sort" ' +
+      'aria-label="排序：' + esc(sortLabel(S.sort)) + '" aria-haspopup="menu" aria-expanded="' + (S.menuOpen ? "true" : "false") + '">' +
+      ICON.sort + '</button>' +
+    (S.menuOpen
+      ? '<div class="menu-scrim" data-act="close-sort"></div>' +
+        '<div class="menu" role="menu">' + SORTS.map(o =>
+          '<button class="menu-item' + (o.id === S.sort ? " on" : "") + '" role="menuitemradio" ' +
+            'aria-checked="' + (o.id === S.sort) + '" data-sort="' + o.id + '">' +
+            '<span>' + o.label + '</span><span class="tick">' + ICON.tick + '</span></button>').join("") +
+        '</div>'
+      : "");
+}
+
+/* 排序菜单开/关只换顶栏那一小块：以前是整页重画（近两千行跟着重建），点一下要等一下才弹出来 */
+function renderSortMenu(){
+  const wrap = viewEl.querySelector(".menu-wrap");
+  if (!wrap){ render(); return; }
+  wrap.innerHTML = sortMenuHTML();
+}
+
+function setSort(id){
+  if (!SORTS.some(o => o.id === id)) return;
+  S.sort = id;
+  S.menuOpen = false;
+  resetFeed();
+  store.write(Object.assign(store.read(), { sort: id }));
+  S.animate = true;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function renderHome(){
+  const items = (S.data && S.data.items) || [];
+  const filtered = S.cat === "全部" ? items : items.filter(it => it.category === S.cat);
+  const vis = visibleItems(filtered);
+  const list = sortItems(vis.list, S.sort);
+  const hiddenNote = vis.hidden ? ' · ' + vis.hidden + ' 个低于点赞门槛已隐藏' : "";
+  const anim = S.animate;
+  // 分段：「最新」按今天/昨天/本周/更早分组，其它排序是不带标题的一整段
+  const groups = [];
+  if (S.sort !== "latest"){
+    if (list.length) groups.push({ name:"", items:list, pos:0 });
+  } else {
+    for (const it of list){
+      const b = dayBucket(it.latest_at);
+      const last = groups[groups.length - 1];
+      if (last && last.name === b) last.items.push(it);
+      else groups.push({ name:b, items:[it], pos:0 });
+    }
+  }
+  S.animate = false;   // 入场动画只在换分类/排序/页面时放一次，开关菜单这类重绘不再重放
+  const pills = CATS.map(c =>
+    '<button class="pill' + (c === S.cat ? " on" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>').join("");
+  const upd = S.data && S.data.updated_at ? relTime(S.data.updated_at) : "—";
+  const prevPills = viewEl.querySelector(".pills");
+  if (prevPills) pillsScroll = prevPills.scrollLeft;   // 重画前记住胶囊条滚到哪了
+  const f = S.fetch;
+  viewEl.innerHTML =
+    '<header class="bar wrap sticky"><div class="title-row" style="padding-bottom:0">' +
+      brandTitle("gh", true) +
+      '<div class="menu-wrap">' +
+        '<button class="icon-btn' + (f.running ? " spinning" : "") + '" data-act="refresh"' +
+          (f.running ? ' disabled' : '') + ' aria-label="立即抓取" aria-busy="' + (f.running ? "true" : "false") + '">' +
+          ICON.refresh + '</button>' +
+        '<button class="icon-btn" data-act="go-search" aria-label="搜索">' + ICON.search + '</button>' +
+        sortMenuHTML() +
+      '</div>' +
+    '</div>' +
+    '<p class="fetch-note' + (f.msg ? " " + esc(f.tone || "") : "") + '" id="fetchnote"' + (f.msg ? '' : ' hidden') + '>' +
+      esc(f.msg || "") + '</p>' +
+    (S.data && S.data.partial ? '<p class="partial-note">这轮没抓全</p>' : '') +
+    '<div class="pills">' + pills + '</div></header>' +
+    '<div class="wrap"><div class="feed" id="feed">' + (groups.length ? "" : emptyHTML(vis.hidden)) + '</div>' +
+      '<div class="foot">共 ' + list.length + ' 个项目' + esc(hiddenNote) + ' · ' + esc(sortLabel(S.sort)) + ' · 更新于 ' + esc(upd) + '</div>' +
+    '</div>';
+  // 先把行画回去，再让 mountPills 量胶囊条：它是这一帧里第一次排版，
+  // 行还没画的话文档只剩顶栏那么高，滚动位置会被夹回 0（从详情返回就跳到顶了）
+  paintFeed(groups, anim, Math.max(FEED_FIRST, feedShown, feedMin));
+  feedMin = 0;
+  mountPills();
+}
+
+/* 长列表分段画：近两千条一次全塞进 DOM，手机光排版就要卡一下，滚起来也沉。
+   先画够首屏 + 缓冲的条数，底下的哨兵滚近了再接着补；从详情返回照上次画过的条数重画，滚动位置不跳 */
+const FEED_FIRST = 40;    // 首批：三四屏，够入场看完
+const FEED_MORE = 60;     // 之后每批
+const FEED_LOOK = 1200;   // 哨兵离屏幕底还有这么多 px 就开始补
+let feedShown = 0;        // 当前列表已经画了几条
+let feedObserver = null;
+let feedTick = 0;
+
+function resetFeed(){
+  feedShown = 0;
+  feedTick++;
+  if (feedObserver) feedObserver.disconnect();
+  feedObserver = null;
+}
+
+function paintFeed(groups, anim, target, rowFn){
+  resetFeed();
+  const tick = feedTick;
+  const host = viewEl.querySelector(".feed");
+  if (!host || !groups.length) return;
+  const mkRow = rowFn || rowHTML;
+  let gi = 0;
+  const sentinel = document.createElement("div");
+  sentinel.className = "feed-more";
+  host.appendChild(sentinel);
+  const more = (n) => {
+    const animCls = anim && feedShown === 0 ? " stagger" : "";
+    if (feedShown >= FEED_FIRST) groups.forEach(g => { if (g.list) g.list.classList.remove("stagger"); });   // 补画的不重放入场
+    let added = 0;
+    while (added < n && gi < groups.length){
+      const g = groups[gi];
+      if (!g.el){
+        g.el = document.createElement("div");
+        g.el.innerHTML = (g.name ? '<div class="group-title">' + esc(g.name) + '</div>' : "") +
+          '<div class="list' + animCls + '"></div>';
+        g.list = g.el.lastChild;
+        host.insertBefore(g.el, sentinel);
+      }
+      const from = g.pos;
+      const end = Math.min(g.items.length, g.pos + n - added);
+      let html = "";
+      for (let i = from; i < end; i++) html += mkRow(g.items[i], i);
+      g.pos = end;
+      g.list.insertAdjacentHTML("beforeend", html);
+      added += end - from;
+      if (g.pos >= g.items.length) gi++;
+    }
+    feedShown += added;
+    return added;
+  };
+
+  more(target);
+  if (gi >= groups.length){ sentinel.remove(); return; }
+
+  // 哨兵还在缓冲区里（一批没把它推出屏幕）就接着补，用 rAF 让出一帧，别在同一个任务里画完整份
+  let queued = false;
+  const schedule = () => {
+    if (queued || tick !== feedTick || !sentinel.isConnected) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      if (tick !== feedTick || !sentinel.isConnected ||
+          sentinel.getBoundingClientRect().top >= window.innerHeight + FEED_LOOK) return;
+      more(FEED_MORE);
+      if (gi >= groups.length){
+        feedObserver.disconnect();
+        feedObserver = null;
+        sentinel.remove();
+      } else if (sentinel.getBoundingClientRect().top < window.innerHeight + FEED_LOOK) {
+        schedule();
+      }
+    });
+  };
+  feedObserver = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting)) schedule();
+  }, { rootMargin: "1000000px 0px " + FEED_LOOK + "px 0px" });
+  feedObserver.observe(sentinel);
+}
+
+/* 分类胶囊：整页重画会把这一排的 scrollLeft 归 0（看着像被拽回最左）。
+   所以重画时把位置还原，只有选中的胶囊滚出了可视范围才平滑把它带进来。 */
+let pillsScroll = 0;
+let subPillsScroll = 0;
+function mountPillRow(el, saved, onScroll){
+  if (!el) return;
+  if (saved > 0) el.scrollLeft = saved;
+  el.addEventListener("scroll", () => { onScroll(el.scrollLeft); }, { passive:true });
+  const on = el.querySelector(".pill.on");
+  if (!on || !el.clientWidth) return;
+  const box = el.getBoundingClientRect();
+  const r = on.getBoundingClientRect();
+  const l = r.left - box.left + el.scrollLeft;
+  const right = l + r.width;
+  if (l >= el.scrollLeft + 6 && right <= el.scrollLeft + el.clientWidth - 6) return;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollTo({ left: Math.max(0, l - 14), behavior: reduce ? "auto" : "smooth" });
+}
+function mountPills(){
+  mountPillRow(viewEl.querySelector(".pills:not(.subpills)"), pillsScroll, v => { pillsScroll = v; });
+  mountPillRow(viewEl.querySelector(".pills.subpills"), subPillsScroll, v => { subPillsScroll = v; });
+}
+
+function emptyHTML(hidden){
+  return hidden
+    ? '<div class="empty"><b>这个点赞门槛下没东西</b>去设置里把「只显示点赞不少于 ' + esc(String(minLikes())) + ' 的项目」调小，或者换个分类</div>'
+    : '<div class="empty"><b>这个分类还空着</b>换个分类看看</div>';
+}
+
+/* 搜索页分两半：顶栏（含输入框）只在进页面时画一次，下面的结果区随输入原地更新。
+   以前每敲一个字就整页重画、输入框换成新元素 —— 拼音输入法的候选会被直接打断。 */
+let pointsSource = null;
+let searchPoints = null;
+let pointsPending = false;
+
+function loadSearchPoints(){
+  if (!S.query.trim() || !RAW || !RAW.items.some(it => it.slim) || pointsSource === RAW) return;
+  const source = pointsSource = RAW;
+  searchPoints = null;
+  pointsPending = true;
+  api("/api/index/points").then(result => {
+    if (pointsSource === source) searchPoints = result;
+  }).catch(() => {}).finally(() => {
+    if (pointsSource !== source) return;
+    pointsPending = false;
+    if (S.view === "search" && RAW === source && S.query.trim()) updateSearchBody(true);
+  });
+}
+
+function paintSearchBody(host, target){
+  const q = S.query.trim();
+  const items = (S.data && S.data.items) || [];
+  const ql = q.toLowerCase();
+  const matched = !q ? [] : items.filter(it => {
+    const points = it.slim && pointsSource === RAW ? searchPoints?.[it.repo] : (it.points || []).join(" ");
+    const hay = [it.repo, it.summary, it.category, it.language, points,
+                 (it.recommenders || []).join(" ")].join(" ").toLowerCase();
+    return hay.includes(ql);
+  });
+  const vis = visibleItems(matched);
+  const hits = sortItems(vis.list, S.sort);
+  const recent = S.recent.map(t =>
+    '<button class="chip' + (t === q ? " on" : "") + '" data-recent="' + esc(t) + '">' + esc(t) + '</button>').join("");
+  const hiddenNote = vis.hidden ? ' · ' + vis.hidden + ' 个低于点赞门槛已隐藏' : "";
+  const anim = S.animate;
+  S.animate = false;
+  const pending = pointsPending && pointsSource === RAW;
+  const body = q
+    ? (pending ? '<div class="empty">正在搜索要点…</div>'
+        : hits.length
+        ? '<div class="result-head"><span>搜索结果 · ' + hits.length + ' 个项目' + esc(hiddenNote) + '</span><span>' + esc(sortLabel(S.sort)) + '</span></div>' +
+          '<div class="feed"></div>'
+        : '<div class="empty"><b>' + (vis.hidden ? "点赞门槛把结果全滤掉了" : "没有匹配的项目") + '</b>' +
+          (vis.hidden ? "去设置里把「只显示点赞不少于 " + esc(String(minLikes())) + " 的项目」调小" : "换个关键词，或者去发现页翻翻") + '</div>')
+    : '<div class="empty"><b>搜点什么</b>仓库名、一句话、分类、博主账号都能搜</div>';
+  host.innerHTML = body +
+    '<div class="section-title">最近搜过</div>' +
+    '<div class="chips">' + (recent || '<span class="sub">还没有搜索记录</span>') + '</div>' +
+    '<div class="foot">共 ' + ((S.data && S.data.count) || 0) + ' 个项目可搜</div>';
+  paintFeed(!pending && hits.length ? [{ name:"", items:hits, pos:0 }] : [], anim, target);
+}
+
+function clearBtnHTML(){
+  return S.query ? '<button class="clear" data-act="clear-q" aria-label="清空">' + ICON.close + '</button>' : "";
+}
+
+function updateSearchBody(preserve){
+  const host = document.getElementById("sbody");
+  if (!host) return;
+  if (!preserve){ resetFeed(); window.scrollTo(0, 0); }
+  loadSearchPoints();
+  paintSearchBody(host, Math.max(FEED_FIRST, feedShown));
+  const box = viewEl.querySelector(".searchbox");
+  if (!box) return;
+  const has = !!box.querySelector(".clear");
+  if (has !== !!S.query){
+    if (has) box.querySelector(".clear").remove();
+    else box.insertAdjacentHTML("beforeend", clearBtnHTML());
+  }
+}
+
+function renderSearch(){
+  viewEl.innerHTML =
+    '<header class="bar wrap sticky"><div class="title-row" style="padding-bottom:0">' + brandTitle("gh", true) +
+      '<div class="menu-wrap">' + sortMenuHTML() + '</div></div>' +
+      '<p class="sub" style="margin-top:4px">收集 X 上中文推文推荐的 GitHub 项目</p>' +
+      '<div class="searchbox">' + ICON.search +
+        '<input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="搜项目 / 分类 / 博主" value="' + esc(S.query) + '">' +
+        clearBtnHTML() +
+      '</div></header>' +
+    '<div class="wrap" id="sbody"></div>';
+  updateSearchBody(true);
+  const input = document.getElementById("q");
+  if (input){
+    const onType = () => { S.query = input.value; S.animate = false; updateSearchBody(); };
+    input.addEventListener("input", (e) => { if (!e.isComposing) onType(); });   // 拼音还在候选态时不搜，选定后再搜
+    input.addEventListener("compositionend", onType);
+  }
+}
+
+function saveRecent(q){
+  q = (q || "").trim();
+  if (!q) return;
+  S.recent = [q].concat(S.recent.filter(x => x !== q)).slice(0, 6);
+  store.write(Object.assign(store.read(), { recent: S.recent }));
+}
+
+function renderFavorites(){
+  const seg = favSegHTML();
+  viewEl.innerHTML =
+    '<header class="bar wrap">' + brandRow() +
+      '<div class="title-row" style="padding:0 0 6px"><h1 class="page-title">收藏</h1>' +
+        '<button class="icon-btn on" data-act="add-repo" aria-label="收藏项目">' + ICON.plus + '</button></div>' +
+      '<div class="seg" id="favseg"><div class="seg-thumb"></div>' + seg + '</div></header>' +
+    '<div class="wrap" id="favbody"></div>';
+  renderFavBody();
+  const segEl = document.getElementById("favseg");
+  if (segEl) placeThumb(segEl, false);
+}
+
+function favSegHTML(){
+  const favs = S.state.favorites || {};
+  const items = ((S.data && S.data.items) || []).filter(it => favs[it.repo]);
+  const counts = { all: items.length,
+                   want: items.filter(it => favs[it.repo].status === "want").length,
+                   tried: items.filter(it => favs[it.repo].status === "tried").length };
+  return [["all","全部",counts.all],["want","想试",counts.want],["tried","已试过",counts.tried]]
+    .map(([k, label, n]) => '<button class="' + (S.favFilter === k ? "on" : "") + '" data-fav-filter="' + k + '">' +
+      label + (n ? ' <span style="opacity:.6">' + n + '</span>' : '') + '</button>').join("");
+}
+
+function renderFavBody(){
+  const host = document.getElementById("favbody");
+  if (!host) return;
+  const favs = S.state.favorites || {};
+  const items = ((S.data && S.data.items) || []).filter(it => favs[it.repo]);
+  const shown = S.favFilter === "all" ? items : items.filter(it => favs[it.repo].status === S.favFilter);
+  // 手动加的排最前（新加的在长列表里不用翻到底才看到）
+  const list = shown.filter(it => it.manual).sort((a, b) => String(b.latest_at).localeCompare(String(a.latest_at)))
+    .concat(shown.filter(it => !it.manual));
+  const anim = S.animate;
+  S.animate = false;
+  host.innerHTML = list.length
+    ? '<div class="list' + (anim ? " stagger" : "") + '">' + list.map((it, i) => rowHTML(it, i, { note:true })).join("") + '</div>'
+    : '<div class="empty"><b>' + (items.length ? "这个分组还空着" : "还没有收藏") + '</b>' +
+      '在详情页点书签，或点右上角 + 手动加，选「想试」或「已试过」，备注也会存在这里</div>';
+}
+
+function placeThumb(segEl, animate){
+  const active = segEl.querySelector("button.on");
+  const thumb = segEl.querySelector(".seg-thumb");
+  if (!active || !thumb) return;
+  if (!animate){ thumb.style.transition = "none"; }
+  thumb.style.width = active.offsetWidth + "px";
+  thumb.style.transform = "translateX(" + (active.offsetLeft - 3) + "px)";
+  if (!animate) requestAnimationFrame(() => { thumb.style.transition = ""; });
+}
+
+function renderSettings(){
+  const st = S.state.settings || {};
+  const bloggers = st.bloggers || [];
+  const bloggersHTML = bloggers.map(b => {
+    const handle = String(b.handle || "").replace(/^@/, "");
+    const avatar = b.avatar || "";
+    return '<div class="swipe" data-swipe="' + esc(handle) + '">' +
+      '<div class="swipe-del" data-del-blogger="' + esc(handle) + '" role="button" aria-label="删除 @' + esc(handle) + '">删除</div>' +
+      '<div class="swipe-fg"><div class="cell">' +
+        (avatar ? '<img class="cell-avatar" src="' + esc(avatar) + '" alt="" loading="lazy">'
+                : '<div class="cell-avatar" style="display:grid;place-items:center;color:#8a8b93;font-size:14px;font-weight:600">' + esc(handle.slice(0,1).toUpperCase()) + '</div>') +
+        '<div class="cell-body"><div class="cell-title"><span class="ct">@' + esc(handle) + '</span></div>' +
+          '<div class="cell-sub">' + esc(b.name || "X 上的推荐来源") + '</div></div>' +
+        '<div class="switch' + (b.enabled ? " on" : "") + '" role="switch" aria-checked="' + !!b.enabled + '" data-blogger="' + esc(handle) + '"></div>' +
+      '</div></div></div>';
+  }).join("") || '<div class="cell"><div class="cell-body"><div class="cell-sub">还没有盯的博主，点下面添加</div></div></div>';
+
+  const lang = st.language || "zh";
+  const upd = S.data && S.data.updated_at ? new Date(S.data.updated_at) : null;
+  const updText = upd && isFinite(upd.getTime())
+    ? upd.toLocaleTimeString("zh-CN", {hour:"2-digit", minute:"2-digit"}) : "—";
+
+  viewEl.innerHTML =
+    '<header class="bar wrap">' + brandRow() + '<h1 class="page-title">设置</h1></header>' +
+    '<div class="wrap">' +
+      '<div class="section-label">盯的博主</div>' +
+      '<div class="card">' + bloggersHTML +
+        '<button class="cell cell-add" data-act="add-blogger">' +
+          '<span class="cell-icon">' + ICON.plus + '</span><span class="cell-body">添加博主</span>' +
+          '<span class="cell-value">' + ICON.chevron + '</span></button>' +
+      '</div>' +
+      '<div class="hint">开着的博主每位单独收一路，和全站搜索一起汇总到发现页。左滑一行可以删除。</div>' +
+
+      '<div class="section-label">显示</div>' +
+      '<div class="card">' +
+        '<button class="cell" data-act="min-faves"><div class="cell-body"><div class="cell-title">最少点赞</div>' +
+          '<div class="cell-sub">只显示点赞不少于 ' + esc(String(st.min_faves ?? 0)) + ' 的项目</div></div>' +
+          '<div class="cell-value">' + (st.min_faves ?? 0) + ICON.chevron + '</div></button>' +
+        '<div class="cell"><div class="cell-body"><div class="cell-title">语言</div>' +
+          '<div class="cell-sub">决定搜索只收哪种语言的推文</div></div>' +
+          '<div class="mini-seg">' +
+            [["zh","中文"],["en","英文"],["all","不限"]].map(([k, label]) =>
+              '<button class="' + (lang === k ? "on" : "") + '" data-lang="' + k + '">' + label + '</button>').join("") +
+          '</div></div>' +
+      '</div>' +
+
+      '<div class="section-label">更新</div>' +
+      '<div class="card">' +
+        '<div class="cell"><div class="cell-body"><div class="cell-title">每天 8 点、20 点自动收集</div>' +
+          '<div class="cell-sub">定时抓一轮，只增不重复调模型</div></div>' +
+          '<div class="switch' + (st.auto_update ? " on" : "") + '" role="switch" aria-checked="' + !!st.auto_update + '" data-setting="auto_update"></div></div>' +
+        '<div class="cell"><div class="cell-body"><div class="cell-title">上次更新</div></div>' +
+          '<div class="cell-value">' + esc(updText) + '</div></div>' +
+      '</div>' +
+
+      '<div class="section-label">通知</div>' +
+      '<div class="card">' +
+        '<div class="cell"><div class="cell-body"><div class="cell-title">高赞项目推送到 Discord</div>' +
+          '<div class="cell-sub">目前只记开关状态，不发消息</div></div>' +
+          '<div class="switch' + (st.discord_push ? " on" : "") + '" role="switch" aria-checked="' + !!st.discord_push + '" data-setting="discord_push"></div></div>' +
+      '</div>' +
+      '<div class="foot">GitHub 雷达 · 数据 ' + ((S.data && S.data.count) || 0) + ' 个项目</div>' +
+    '</div>';
+  bindSwipe();
+}
+
+/* ---------------------------------------------------------------- 羊毛雷达 */
+const DEAL_COLOR = {
+  "ChatGPT":"#10a37f","Claude":"#d97757","Gemini":"#4285f4","Google Cloud":"#4285f4",
+  "Google AI Pro":"#3b82f6","Google AI Studio":"#2563eb","Cursor":"#6366f1",
+  "OpenRouter":"#6d28d9","Cloudflare":"#f38020","DeepSeek":"#4d6bfe","Perplexity":"#20808d",
+  "Devin":"#14b8a6","Grok":"#52525b","Vercel":"#3f3f46","GitHub Copilot":"#6e40c9",
+  "阿里云":"#ff6a00","腾讯云":"#006eff","火山引擎":"#3370ff","智谱 GLM":"#3858e9",
+  "讯飞星火":"#1f6feb","Qoder":"#16a34a","Trae":"#10b981","WorkBuddy":"#0ea5e9",
+  "AWS":"#ff9900","Kiro":"#7c3aed","ElevenLabs":"#475569","OpenCode":"#0d9488",
+  "NVIDIA":"#76b900","Microsoft Azure":"#0078d4","Hugging Face":"#e6a700",
+};
+const DEAL_PALETTE = ["#3572A5","#6366f1","#0d9488","#d97757","#2563eb","#7c3aed","#0891b2","#b45309","#059669","#be185d","#4f46e5","#475569"];
+function dealTileStyle(it){
+  const p = String((it && it.product) || "AI");
+  let c = DEAL_COLOR[p];
+  if (!c){
+    let h = 0;
+    for (let i = 0; i < p.length; i++) h = (h * 31 + p.charCodeAt(i)) >>> 0;
+    c = DEAL_PALETTE[h % DEAL_PALETTE.length];
+  }
+  const n = parseInt(c.slice(1), 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return "background:" + c + ";color:" + (lum > 0.62 ? "rgba(17,18,20,.82)" : "#fff");
+}
+function dealTileHTML(it, cls){
+  const ch = String((it && it.product) || "A").replace(/^[^A-Za-z0-9\u4e00-\u9fa5]+/, "").slice(0, 1).toUpperCase() || "A";
+  return '<div class="' + cls + ' tile" style="' + dealTileStyle(it) + '" aria-hidden="true">' + esc(ch) + dealLogoHTML(it) + '</div>';
+}
+/* 只认抓取时存好的本地图；加载失败就撤掉，露出底下的首字母色块 */
+function dealLogoHTML(it){
+  const src = String((it && it.logo) || "");
+  if (!/^media\/logo-[A-Za-z0-9_.-]+\.png$/.test(src)) return "";
+  return '<img class="tile-logo" src="' + esc(src) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">';
+}
+function dealItems(){ return ((DEALS && DEALS.items) || []); }
+function dealId(it){ return String((it && it.id) || ""); }
+function dealFavKey(it){ return "deal:" + dealId(it); }
+function resolveDealAlias(id){
+  const aliases = (DEALS && DEALS.id_aliases && typeof DEALS.id_aliases === "object") ? DEALS.id_aliases : {};
+  let cur = String(id || "");
+  const seen = new Set();
+  while (cur && aliases[cur] && !seen.has(cur)){
+    seen.add(cur);
+    cur = String(aliases[cur]);
+  }
+  return cur;
+}
+function dealSettings(){
+  const d = ((S.state.settings || {}).deals) || {};
+  return { show_expired: d.show_expired !== false,
+           products: (d.products && typeof d.products === "object") ? d.products : {},
+           bloggers: Array.isArray(d.bloggers) ? d.bloggers : [] };
+}
+// 截止日按抓取端 config.json 的 utc_offset_hours 算，跟着数据一起下发
+function dealUtcOffset(){
+  const o = String((DEALS && DEALS.utc_offset) || "");
+  return /^[+-]\d{2}:00$/.test(o) ? o : "+09:00";
+}
+function dealExpired(it){
+  if (!it) return false;
+  if (it.status === "expired") return true;
+  const d = String(it.expires_at || it.deadline || "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)){
+    const t = new Date(d + "T23:59:59" + dealUtcOffset()).getTime();
+    if (isFinite(t) && t < Date.now()) return true;
+  }
+  return false;
+}
+function dealHasDeadline(it){
+  return Boolean(String((it && (it.deadline || it.expires_at)) || "").trim());
+}
+function dealRecCount(it){
+  if (!it) return 0;
+  const rc = Number(it.recommender_count);
+  if (isFinite(rc) && rc > 0) return rc;
+  if (Array.isArray(it.recommenders) && it.recommenders.length) return it.recommenders.length;
+  return Math.max(0, Number(it.tweet_count) || (Array.isArray(it.sources) ? it.sources.length : 0));
+}
+function isLimitedDeal(it){
+  if (!it || dealExpired(it)) return false;
+  return dealHasDeadline(it) || it.status === "working" || dealRecCount(it) >= 2;
+}
+function isEvergreenDeal(it){
+  if (!it || dealExpired(it)) return false;
+  return !isLimitedDeal(it);
+}
+function dealScopeItems(all, scope){
+  if (scope === "limited") return all.filter(isLimitedDeal);
+  if (scope === "evergreen") return all.filter(isEvergreenDeal);
+  return dealVisible(all);
+}
+function dealScopeLabel(id){
+  const f = DEAL_SCOPES.find(x => x.id === id);
+  return f ? f.label : "限时优惠";
+}
+function dealPlanLabel(it){
+  const prod = String((it && it.product) || "").trim();
+  const plan = String((it && it.plan) || "").trim();
+  if (!plan) return "";
+  if (prod && plan.toLowerCase() === prod.toLowerCase()) return "";
+  return plan;
+}
+function dealDeadlineText(it){
+  const d = String((it && (it.deadline || it.expires_at)) || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : "长期 / 没写";
+}
+function dealDeadlineShort(it){
+  const d = String((it && (it.deadline || it.expires_at)) || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return { text: "长期", cls: "muted" };
+  const t = new Date(d + "T23:59:59" + dealUtcOffset()).getTime();
+  if (isFinite(t)){
+    const days = Math.ceil((t - Date.now()) / 86400000);
+    if (days < 0) return { text: "截止 " + d, cls: "muted" };
+    if (days <= 7) return { text: "截止 " + d, cls: "soon" };
+  }
+  return { text: "截止 " + d, cls: "" };
+}
+function dealBadgesHTML(it){
+  if (!it) return "";
+  if (dealExpired(it)){
+    return '<span class="deal-tag expired">已过期</span>' +
+      (it.link_kind === "third_party" ? '<span class="deal-tag third_party">第三方</span>' : "");
+  }
+  if (it.status === "dead"){
+    return '<span class="deal-tag dead">有人说失效</span>' +
+      (it.link_kind === "third_party" ? '<span class="deal-tag third_party">第三方</span>' : "");
+  }
+  const out = [];
+  if (it.status === "working") out.push('<span class="deal-tag working">有人领到</span>');
+  if (it.link_kind === "official") out.push('<span class="deal-tag official">官方</span>');
+  else if (it.link_kind === "third_party") out.push('<span class="deal-tag third_party">第三方</span>');
+  if (it.status === "unverified") out.push('<span class="deal-tag unverified">未证实</span>');
+  if (!out.length) out.push('<span class="deal-tag unverified">未证实</span>');
+  return out.join("");
+}
+function dealAvatarsOf(it){
+  let avatars = Array.isArray(it && it.avatars) ? it.avatars.filter(Boolean).slice(0, 3) : [];
+  let first = String((it && it.rec_first) || "").trim();
+  if (!avatars.length && Array.isArray(it && it.sources)){
+    const seen = new Set();
+    for (const s of it.sources){
+      const av = s && String(s.avatar || "").trim();
+      if (av && !seen.has(av)){
+        seen.add(av);
+        avatars.push(av);
+        if (avatars.length >= 3) break;
+      }
+    }
+  }
+  if (!first){
+    const recs = Array.isArray(it && it.recommenders) ? it.recommenders : [];
+    const srcs = Array.isArray(it && it.sources) ? it.sources : [];
+    const hitH = srcs.find(s => s && s.handle) || recs.find(r => r && r.handle);
+    if (hitH && hitH.handle) first = "@" + String(hitH.handle).replace(/^@/, "");
+    else {
+      const hitN = recs[0] || srcs[0];
+      if (hitN) first = String(hitN.name || hitN.platform || "").trim();
+    }
+  }
+  const initial = (first.replace(/^@/, "").replace(/^[^A-Za-z0-9\u4e00-\u9fa5]+/, "").slice(0, 1) ||
+    String((it && it.product) || "?").slice(0, 1)).toUpperCase();
+  return { avatars, first, initial };
+}
+function safeUrl(u){
+  const s = String(u || "").trim();
+  return /^https:\/\//i.test(s) ? s : "";
+}
+function dealVisible(items){
+  const show = dealSettings().show_expired;
+  return show ? items.slice() : items.filter(it => !dealExpired(it));
+}
+function dealSortLabel(id){
+  const f = DEAL_SORTS.find(x => x.id === id);
+  return f ? f.label : "最新";
+}
+function sortDeals(items, sort){
+  const out = items.slice();
+  out.sort((a, b) => String(a.id || "").localeCompare(String(b.id || "")));
+  out.sort((a, b) => dealRecCount(b) - dealRecCount(a));
+  out.sort((a, b) => String(b.latest_at || "").localeCompare(String(a.latest_at || "")));
+  if (sort === "recommenders"){
+    out.sort((a, b) => (Number(b.tweet_count) || 0) - (Number(a.tweet_count) || 0));
+    out.sort((a, b) => dealRecCount(b) - dealRecCount(a));
+  } else if (sort === "deadline"){
+    out.sort((a, b) => {
+      const da = String(a.deadline || a.expires_at || "9999-99-99");
+      const db = String(b.deadline || b.expires_at || "9999-99-99");
+      return da.localeCompare(db);
+    });
+  } else if (sort === "sources"){
+    out.sort((a, b) => (Number(b.tweet_count) || 0) - (Number(a.tweet_count) || 0));
+  }
+  const active = out.filter(it => !dealExpired(it));
+  const expired = out.filter(dealExpired).sort((a, b) =>
+    String(b.expired_at || b.expires_at || b.latest_at || "")
+      .localeCompare(String(a.expired_at || a.expires_at || a.latest_at || "")));
+  return active.concat(expired);
+}
+function dealGroups(list, sort){
+  const active = list.filter(it => !dealExpired(it));
+  const expired = list.filter(dealExpired);
+  const groups = [];
+  if (sort !== "latest"){
+    if (active.length) groups.push({ name:"", items:active, pos:0 });
+  } else {
+    for (const it of active){
+      const b = dayBucket(it.latest_at);
+      const last = groups[groups.length - 1];
+      if (last && last.name === b) last.items.push(it);
+      else groups.push({ name:b, items:[it], pos:0 });
+    }
+  }
+  if (expired.length) groups.push({ name:"已过期", items:expired, pos:0 });
+  return groups;
+}
+function dealTypeList(base){
+  const counts = {};
+  (base || dealItems()).forEach(it => {
+    const t = it.type || "其他";
+    counts[t] = (counts[t] || 0) + 1;
+  });
+  return Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b))
+    .map(name => ({name, n: counts[name]}));
+}
+function dealProductList(base, includeSaved){
+  const counts = {};
+  (base || dealItems()).forEach(it => {
+    const p = it.product || "其他 AI";
+    counts[p] = (counts[p] || 0) + 1;
+  });
+  if (includeSaved){
+    const saved = dealSettings().products || {};
+    Object.keys(saved).forEach(p => { if (!(p in counts)) counts[p] = 0; });
+  }
+  return Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b))
+    .map(name => ({name, n: counts[name]}));
+}
+function dealEmptyHTML(hasAny, hiddenExpired){
+  if (!hasAny){
+    return '<div class="empty"><b>还没抓到优惠</b>等下一轮抓取，或点右上角刷新按钮试试</div>';
+  }
+  return '<div class="empty"><b>这个筛选下还没有优惠</b>切换上方「长期免费 / 全部」或换个类型看看' +
+    (hiddenExpired ? '，也可以在设置里打开「显示已过期的优惠」' : '') + '</div>';
+}
+function dealRowHTML(it, i, opts){
+  const id = dealId(it);
+  const exp = dealExpired(it);
+  const code = String(it.code || "").trim();
+  const dl = dealDeadlineShort(it);
+  const recN = dealRecCount(it);
+  const av = dealAvatarsOf(it);
+  const fav = favOf(dealFavKey(it));
+  const plan = dealPlanLabel(it);
+  const avatarsHTML = av.avatars.length
+    ? av.avatars.map(u => '<img src="' + esc(u) + '" alt="" width="17" height="17" loading="lazy" decoding="async" data-av-fallback="' + esc(av.initial) + '">').join("")
+    : '<span class="deal-av-fallback" aria-hidden="true">' + esc(av.initial) + '</span>';
+  const noteLine = (opts && opts.note && fav && fav.note)
+    ? '<div class="row-rec"><span class="rec-note">备注：' + esc(fav.note) + '</span></div>' : "";
+  return (
+    '<div class="row deal-row' + (exp ? " expired" : "") + '" style="--i:' + i + '" data-deal-id="' + esc(id) + '">' +
+      '<a class="row-cover" href="#/deals/d/' + esc(encodeURIComponent(id)) + '" aria-label="查看 ' + esc(it.product || "优惠") + ' 详情"></a>' +
+      dealTileHTML(it, "thumb") +
+      '<div class="row-main">' +
+        '<div class="deal-row-top">' +
+          '<div class="row-title"><span class="deal-name">' + esc(it.product || "其他 AI") + '</span>' +
+            (plan ? '<span class="deal-plan">' + esc(plan) + '</span>' : '') + '</div>' +
+          '<div class="deal-tags">' + dealBadgesHTML(it) + '</div>' +
+        '</div>' +
+        '<div class="row-sub deal-sub">' + esc(it.offer || "没写") + '</div>' +
+        '<div class="row-meta deal-meta">' +
+          (code
+            ? '<button type="button" class="deal-code-pill" data-act="copy-code" data-code="' + esc(code) + '" aria-label="复制优惠码 ' + esc(code) + '">' +
+                '<code>' + esc(code) + '</code><span>复制</span></button>'
+            : '') +
+          '<span class="deal-dl' + (dl.cls ? " " + dl.cls : "") + '">' + esc(dl.text) + '</span>' +
+        '</div>' +
+        '<div class="row-rec deal-rec">' +
+          '<span class="deal-avatars">' + avatarsHTML + '</span>' +
+          '<span class="deal-rec-count">' + recN + ' 人推荐</span>' +
+          rowFavHTML(fav) +
+        '</div>' + noteLine +
+      '</div>' +
+    '</div>'
+  );
+}
+function dealSortMenuHTML(){
+  return '<button class="icon-btn' + (S.dealSort !== "latest" ? " on" : "") + '" data-act="toggle-deal-sort" ' +
+      'aria-label="排序：' + esc(dealSortLabel(S.dealSort)) + '" aria-haspopup="menu" aria-expanded="' + (S.dealMenuOpen ? "true" : "false") + '">' +
+      ICON.sort + '</button>' +
+    (S.dealMenuOpen
+      ? '<div class="menu-scrim" data-act="close-deal-sort"></div>' +
+        '<div class="menu" role="menu">' + DEAL_SORTS.map(o =>
+          '<button class="menu-item' + (o.id === S.dealSort ? " on" : "") + '" role="menuitemradio" ' +
+            'aria-checked="' + (o.id === S.dealSort) + '" data-deal-sort="' + o.id + '">' +
+            '<span>' + o.label + '</span><span class="tick">' + ICON.tick + '</span></button>').join("") +
+        '</div>'
+      : "");
+}
+function renderDealSortMenu(){
+  const wrap = viewEl.querySelector(".deal-sort-wrap");
+  if (!wrap){ rerenderActiveDeals(); return; }
+  wrap.innerHTML = dealSortMenuHTML();
+}
+function setDealSort(id){
+  if (!DEAL_SORTS.some(o => o.id === id)) return;
+  S.dealSort = id;
+  S.dealMenuOpen = false;
+  store.write(Object.assign(store.read(), { dealSort: id }));
+  S.animate = true;
+  resetFeed();
+  rerenderActiveDeals();
+  window.scrollTo(0, 0);
+}
+function rerenderActiveDeals(){
+  if (S.mode !== "deals") return;
+  if (S.view === "home") renderDealsHome();
+  else if (S.view === "search") renderDealsSearch();
+  else if (S.view === "favorites") renderDealsFavorites();
+  else if (S.view === "settings") renderDealsSettings();
+}
+function dealScopeSegHTML(all){
+  const counts = {
+    limited: dealScopeItems(all, "limited").length,
+    evergreen: dealScopeItems(all, "evergreen").length,
+    all: dealScopeItems(all, "all").length,
+  };
+  return DEAL_SCOPES.map(s =>
+    '<button class="' + (S.dealScope === s.id ? "on" : "") + '" data-deal-scope="' + s.id + '">' +
+      s.label + ' <span>' + counts[s.id] + '</span></button>'
+  ).join("");
+}
+function paintDealsHomeBody(anim, target){
+  const all = dealItems();
+  const base = dealScopeItems(all, S.dealScope);
+  const hiddenExpired = S.dealScope === "all" && !dealSettings().show_expired
+    ? all.filter(dealExpired).length : 0;
+  const types = dealTypeList(base);
+  const productsAll = dealProductList(base, false);
+  if (S.dealCat !== "全部" && !types.some(t => t.name === S.dealCat)) S.dealCat = "全部";
+  if (S.dealProduct !== "全部" && !productsAll.some(p => p.name === S.dealProduct)) S.dealProduct = "全部";
+  let topProducts = productsAll.slice(0, 30);
+  if (S.dealProduct !== "全部" && !topProducts.some(p => p.name === S.dealProduct)){
+    const cur = productsAll.find(p => p.name === S.dealProduct);
+    if (cur) topProducts = [cur].concat(topProducts.slice(0, 29));
+  }
+  const filtered = base.filter(it =>
+    (S.dealCat === "全部" || it.type === S.dealCat) &&
+    (S.dealProduct === "全部" || (it.product || "其他 AI") === S.dealProduct));
+  const list = sortDeals(filtered, S.dealSort);
+  const groups = dealGroups(list, S.dealSort);
+  const upd = DEALS && DEALS.updated_at ? relTime(DEALS.updated_at) : "—";
+  const prevTop = viewEl.querySelector(".deal-pills-top");
+  const prevSub = viewEl.querySelector(".subpills");
+  if (prevTop) pillsScroll = prevTop.scrollLeft;
+  if (prevSub) subPillsScroll = prevSub.scrollLeft;
+  const typePills = ['<button class="pill' + (S.dealCat === "全部" ? " on" : "") + '" data-deal-type="全部">全部</button>']
+    .concat(types.map(t => '<button class="pill' + (S.dealCat === t.name ? " on" : "") + '" data-deal-type="' + esc(t.name) + '">' +
+      esc(t.name) + '<small>' + t.n + '</small></button>')).join("");
+  const prodPills = ['<button class="pill' + (S.dealProduct === "全部" ? " on" : "") + '" data-deal-prod="全部">全部产品</button>']
+    .concat(topProducts.map(p => '<button class="pill' + (S.dealProduct === p.name ? " on" : "") + '" data-deal-prod="' + esc(p.name) + '">' +
+      esc(p.name) + (p.n ? '<small>' + p.n + '</small>' : '') + '</button>')).join("");
+  const pillsWrap = document.getElementById("dpills");
+  if (pillsWrap){
+    pillsWrap.innerHTML =
+      '<div class="pills deal-pills-top">' + typePills + '</div>' +
+      (topProducts.length ? '<div class="pills subpills">' + prodPills + '</div>' : '');
+  }
+  const feedHost = document.getElementById("dfeed");
+  if (feedHost){
+    feedHost.innerHTML = groups.length ? "" : dealEmptyHTML(all.length, hiddenExpired);
+    paintFeed(groups, anim, target || Math.max(FEED_FIRST, feedShown, feedMin), dealRowHTML);
+  }
+  feedMin = 0;
+  const expiredShown = list.filter(dealExpired).length;
+  const footExtra = expiredShown ? ' · 已过期 ' + expiredShown + ' 条沉底'
+    : (hiddenExpired ? ' · 已隐藏 ' + hiddenExpired + ' 条过期' : '');
+  const footEl = document.getElementById("dfoot");
+  if (footEl){
+    footEl.textContent = '共 ' + list.length + ' 条优惠' + footExtra + ' · ' +
+      dealScopeLabel(S.dealScope) + ' · ' + dealSortLabel(S.dealSort) + ' · 更新于 ' + upd;
+  }
+  mountPills();
+}
+function renderDealsHome(){
+  const all = dealItems();
+  const anim = S.animate;
+  S.animate = false;
+  const f = S.fetch;
+  viewEl.innerHTML =
+    '<header class="bar wrap sticky"><div class="title-row" style="padding-bottom:0">' +
+      brandTitle("deals", true) +
+      '<div class="menu-wrap">' +
+        '<button class="icon-btn' + (f.running ? " spinning" : "") + '" data-act="refresh"' +
+          (f.running ? ' disabled' : '') + ' aria-label="立即抓取" aria-busy="' + (f.running ? "true" : "false") + '">' +
+          ICON.refresh + '</button>' +
+        '<button class="icon-btn" data-act="go-search" aria-label="搜索优惠">' + ICON.search + '</button>' +
+        '<div class="deal-sort-wrap">' + dealSortMenuHTML() + '</div>' +
+      '</div>' +
+    '</div>' +
+    '<p class="fetch-note' + (f.msg ? " " + esc(f.tone || "") : "") + '" id="fetchnote"' + (f.msg ? '' : ' hidden') + '>' +
+      esc(f.msg || "") + '</p>' +
+    (DEALS && DEALS.partial ? '<p class="partial-note">这轮没抓全</p>' : '') +
+    (DEALS_ERROR ? '<p class="sub">' + esc(DEALS_ERROR) + '</p>' : '') +
+    '<div class="seg seg-sm" id="dscopeseg"><div class="seg-thumb"></div>' + dealScopeSegHTML(all) + '</div>' +
+    '<div id="dpills"></div>' +
+    '</header>' +
+    '<div class="wrap"><div class="feed" id="dfeed"></div><div class="foot" id="dfoot"></div></div>';
+  paintDealsHomeBody(anim, Math.max(FEED_FIRST, feedShown, feedMin));
+  const segEl = document.getElementById("dscopeseg");
+  if (segEl) placeThumb(segEl, false);
+}
+
+function dealClearBtnHTML(){
+  return S.dealQuery ? '<button class="clear" data-act="clear-deal-q" aria-label="清空">' + ICON.close + '</button>' : "";
+}
+function renderDealsSearch(){
+  viewEl.innerHTML =
+    '<header class="bar wrap sticky"><div class="title-row" style="padding-bottom:0">' + brandTitle("deals", true) +
+      '<div class="menu-wrap"><div class="deal-sort-wrap">' + dealSortMenuHTML() + '</div></div></div>' +
+      '<p class="sub" style="margin-top:4px">只搜优惠：产品、套餐、优惠码、说明</p>' +
+      '<div class="searchbox">' + ICON.search +
+        '<input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="搜产品 / 套餐 / 优惠码 / 说明" value="' + esc(S.dealQuery) + '">' +
+        dealClearBtnHTML() +
+      '</div></header>' +
+    '<div class="wrap" id="dsbody"></div>';
+  updateDealsSearchBody(true);
+  const input = document.getElementById("q");
+  if (input){
+    const onType = () => { S.dealQuery = input.value; S.animate = false; updateDealsSearchBody(); };
+    input.addEventListener("input", (e) => { if (!e.isComposing) onType(); });
+    input.addEventListener("compositionend", onType);
+  }
+}
+function updateDealsSearchBody(preserve){
+  const host = document.getElementById("dsbody");
+  if (!host) return;
+  if (!preserve){ resetFeed(); window.scrollTo(0, 0); }
+  const box = viewEl.querySelector(".searchbox");
+  if (box){
+    const has = !!box.querySelector(".clear");
+    if (has !== !!S.dealQuery){
+      if (has) box.querySelector(".clear").remove();
+      else box.insertAdjacentHTML("beforeend", dealClearBtnHTML());
+    }
+  }
+  const q = S.dealQuery.trim();
+  const ql = q.toLowerCase();
+  const all = dealItems();
+  const hit = !q ? [] : all.filter(it =>
+    [it.product, it.plan, it.code, it.offer, it.campaign].join(" ").toLowerCase().includes(ql));
+  const hiddenExpired = all.filter(dealExpired).length;
+  const list = sortDeals(dealVisible(hit), S.dealSort);
+  const anim = S.animate;
+  S.animate = false;
+  const recent = S.dealRecent.map(t =>
+    '<button class="chip' + (t === q ? " on" : "") + '" data-deal-recent="' + esc(t) + '">' + esc(t) + '</button>').join("");
+  let body;
+  if (!q){
+    body = '<div class="empty"><b>搜点什么</b>产品名、套餐、优惠码、说明都能搜</div>';
+  } else if (!list.length){
+    body = '<div class="empty"><b>' + (hit.length && !dealSettings().show_expired ? "过期的优惠被设置隐藏了" : "没有匹配的优惠") + '</b>' +
+      (hit.length && !dealSettings().show_expired ? '去设置里打开「显示已过期的优惠」' : '换个产品名、优惠码或关键词看看') + '</div>';
+  } else {
+    body = '<div class="result-head"><span>搜索结果 · ' + list.length + ' 条优惠</span><span>' +
+      esc(dealSortLabel(S.dealSort)) + '</span></div><div class="feed"></div>';
+  }
+  host.innerHTML = body +
+    '<div class="section-title">最近搜过</div>' +
+    '<div class="chips">' + (recent || '<span class="sub">还没有搜索记录</span>') + '</div>' +
+    '<div class="foot">共 ' + all.length + ' 条优惠可搜' +
+      (hiddenExpired && !dealSettings().show_expired ? ' · 已隐藏 ' + hiddenExpired + ' 条过期' : '') + '</div>';
+  paintFeed(list.length ? [{ name:"", items:list, pos:0 }] : [], anim, Math.max(FEED_FIRST, feedShown), dealRowHTML);
+}
+function saveDealRecent(q){
+  q = (q || "").trim();
+  if (!q) return;
+  S.dealRecent = [q].concat(S.dealRecent.filter(x => x !== q)).slice(0, 6);
+  store.write(Object.assign(store.read(), { dealRecent: S.dealRecent }));
+}
+
+function dealFavSegHTML(){
+  const favs = S.state.favorites || {};
+  const items = dealItems().filter(it => favs[dealFavKey(it)]);
+  const counts = { all: items.length,
+    want: items.filter(it => favs[dealFavKey(it)].status === "want").length,
+    tried: items.filter(it => favs[dealFavKey(it)].status === "tried").length };
+  return [["all", "全部", counts.all], ["want", "想试", counts.want], ["tried", "已试过", counts.tried]]
+    .map(([k, label, n]) => '<button class="' + (S.dealFavFilter === k ? "on" : "") + '" data-deal-fav-filter="' + k + '">' +
+      label + (n ? '<span>' + n + '</span>' : '') + '</button>').join("");
+}
+function renderDealsFavorites(){
+  const seg = dealFavSegHTML();
+  viewEl.innerHTML =
+    '<header class="bar wrap">' + brandRow("deals") +
+      '<div class="title-row" style="padding:0 0 6px"><h1 class="page-title">收藏</h1></div>' +
+      '<div class="seg" id="dfavseg"><div class="seg-thumb"></div>' + seg + '</div></header>' +
+    '<div class="wrap" id="dfavbody"></div>';
+  renderDealsFavBody();
+  const segEl = document.getElementById("dfavseg");
+  if (segEl) placeThumb(segEl, false);
+}
+function renderDealsFavBody(){
+  const host = document.getElementById("dfavbody");
+  if (!host) return;
+  const favs = S.state.favorites || {};
+  const items = dealItems().filter(it => favs[dealFavKey(it)]);
+  const shown = S.dealFavFilter === "all" ? items
+    : items.filter(it => favs[dealFavKey(it)].status === S.dealFavFilter);
+  const list = sortDeals(dealVisible(shown), S.dealSort);
+  const anim = S.animate;
+  S.animate = false;
+  host.innerHTML = list.length
+    ? '<div class="feed"></div><div class="foot">共 ' + list.length + ' 条收藏的优惠</div>'
+    : '<div class="empty"><b>' + (items.length ? "这个分组还空着" : "还没有收藏的优惠") + '</b>' +
+      (items.length ? "换个分组看看" : "点进优惠详情选「想试」或「已试过」，备注也会存在这里，和 GitHub 的收藏分开记") + '</div>';
+  if (list.length){
+    paintFeed([{ name:"", items:list, pos:0 }], anim, Math.max(FEED_FIRST, feedShown),
+      (it, i) => dealRowHTML(it, i, { note: true }));
+  } else {
+    resetFeed();
+  }
+}
+async function saveDealsSettings(patch, opts){
+  const cur = dealSettings();
+  const next = {
+    show_expired: "show_expired" in patch ? patch.show_expired : cur.show_expired,
+    products: "products" in patch ? patch.products : cur.products,
+    bloggers: "bloggers" in patch ? patch.bloggers : cur.bloggers,
+  };
+  await saveState({ settings: { deals: next } }, opts);
+}
+function renderDealsSettings(){
+  const d = dealSettings();
+  const allProducts = dealProductList(null, true);
+  // 优先展示已关闭的产品 + 热门前 12 个；其余折叠，避免 600+ 产品撑爆设置页
+  const disabledProds = allProducts.filter(p => d.products[p.name] === false);
+  const enabledProds = allProducts.filter(p => d.products[p.name] !== false);
+  const orderedProds = disabledProds.concat(enabledProds);
+  const PROD_COLLAPSE = 12;
+  const shownProds = S.dealSettingsProdsExpanded
+    ? orderedProds
+    : orderedProds.slice(0, Math.max(PROD_COLLAPSE, disabledProds.length));
+  const hiddenProdCount = Math.max(0, orderedProds.length - shownProds.length);
+  const prodsHTML = shownProds.map(p => {
+    const on = d.products[p.name] !== false;
+    return '<div class="cell"><div class="cell-body"><div class="cell-title">' + esc(p.name) + '</div>' +
+      '<div class="cell-sub">' + (on ? '已开 · 现有 ' + p.n + ' 条' : '已关闭 · 下一轮抓取不再搜这个产品') + '</div></div>' +
+      '<div class="switch' + (on ? " on" : "") + '" role="switch" aria-checked="' + on + '" data-deal-product="' + esc(p.name) + '"></div></div>';
+  }).join("") || '<div class="cell"><div class="cell-body"><div class="cell-sub">还没有产品数据，先抓一轮优惠</div></div></div>';
+  const expandBtn = orderedProds.length > Math.max(PROD_COLLAPSE, disabledProds.length)
+    ? '<button class="cell cell-add" data-act="toggle-deal-prods"><span class="cell-body">' +
+        (S.dealSettingsProdsExpanded ? '收起部分产品' : '展开其余 ' + hiddenProdCount + ' 个产品') +
+        '</span><span class="cell-value">' + ICON.chevron + '</span></button>'
+    : '';
+  const bloggers = d.bloggers || [];
+  const bloggersHTML = bloggers.map(b => {
+    const handle = String(b.handle || "").replace(/^@/, "");
+    const avatar = b.avatar || "";
+    return '<div class="swipe" data-swipe="' + esc(handle) + '">' +
+      '<div class="swipe-del" data-del-deal-blogger="' + esc(handle) + '" role="button" aria-label="删除 @' + esc(handle) + '">删除</div>' +
+      '<div class="swipe-fg"><div class="cell">' +
+        (avatar ? '<img class="cell-avatar" src="' + esc(avatar) + '" alt="" loading="lazy">'
+                : '<div class="cell-avatar" style="display:grid;place-items:center;color:#8a8b93;font-size:14px;font-weight:600">' + esc(handle.slice(0, 1).toUpperCase()) + '</div>') +
+        '<div class="cell-body"><div class="cell-title"><span class="ct">@' + esc(handle) + '</span></div>' +
+          '<div class="cell-sub">' + esc(b.name || "X 上的优惠线索") + '</div></div>' +
+        '<div class="switch' + (b.enabled !== false ? " on" : "") + '" role="switch" aria-checked="' + (b.enabled !== false) + '" data-deal-blogger="' + esc(handle) + '"></div>' +
+      '</div></div></div>';
+  }).join("") || '<div class="cell"><div class="cell-body"><div class="cell-sub">还没有盯的博主，点下面添加</div></div></div>';
+  viewEl.innerHTML =
+    '<header class="bar wrap">' + brandRow("deals") + '<h1 class="page-title">设置</h1></header>' +
+    '<div class="wrap">' +
+      '<div class="section-label">显示</div>' +
+      '<div class="card"><div class="cell"><div class="cell-body"><div class="cell-title">显示已过期的优惠</div>' +
+        '<div class="cell-sub wrap-text">关掉后「全部」及搜索不显示过期项；过期 14 天后数据里自动删</div></div>' +
+        '<div class="switch' + (d.show_expired ? " on" : "") + '" role="switch" aria-checked="' + !!d.show_expired + '" data-deal-setting="show_expired"></div></div></div>' +
+      '<div class="section-label">盯的博主</div>' +
+      '<div class="card">' + bloggersHTML +
+        '<button class="cell cell-add" data-act="add-deal-blogger">' +
+          '<span class="cell-icon">' + ICON.plus + '</span><span class="cell-body">添加博主</span>' +
+          '<span class="cell-value">' + ICON.chevron + '</span></button>' +
+      '</div>' +
+      '<div class="hint">开着的博主会单独多搜一路优惠关键词；左滑删除。</div>' +
+      '<div class="section-label">盯的产品（' + orderedProds.length + '）</div>' +
+      '<div class="card">' + prodsHTML + expandBtn + '</div>' +
+      '<div class="hint">关掉的产品下一轮抓取时不再搜；已经收进来的优惠保留。</div>' +
+      '<div class="foot">羊毛雷达 · 数据 ' + (Number(DEALS && DEALS.count) || dealItems().length) + ' 条优惠</div>' +
+    '</div>';
+  bindSwipe();
+}
+function addDealBlogger(){
+  openSheet(
+    '<h3>添加博主</h3>' +
+    '<p class="st">填 X 账号，不带 @ 也行。这位发的优惠会单独走一路。</p>' +
+    '<div class="field"><input id="deal-blogger-handle" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example_user" aria-label="X 账号" enterkeyhint="done"></div>' +
+    '<div class="sheet-err" role="alert" hidden></div>' +
+    '<div class="sheet-row">' +
+      '<button class="sheet-btn ghost" data-sheet="cancel">取消</button>' +
+      '<button class="sheet-btn go" data-sheet="ok" disabled>添加</button>' +
+    '</div>',
+    { onMount(root){
+        const input = root.querySelector("#deal-blogger-handle");
+        const okBtn = root.querySelector('[data-sheet="ok"]');
+        const errEl = root.querySelector(".sheet-err");
+        const showErr = (msg) => { errEl.textContent = msg || ""; errEl.hidden = !msg; };
+        const handleOf = () => input.value.trim().replace(/^@/, "");
+        const valid = () => /^[A-Za-z0-9_]{1,15}$/.test(handleOf());
+        const sync = () => { okBtn.disabled = !valid(); showErr(""); };
+        let busy = false;
+        const submit = async () => {
+          if (busy) return;
+          const handle = handleOf();
+          if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return;
+          busy = true;
+          okBtn.disabled = true;
+          okBtn.textContent = "添加中…";
+          try {
+            S.state = await api("/api/deal-blogger", { handle });
+            closeSheet();
+            renderDealsSettings();
+            toast("已添加 @" + handle);
+          } catch (err){
+            busy = false;
+            okBtn.textContent = "添加";
+            sync();
+            showErr("添加失败：" + err.message + "，再试一次");
+          }
+        };
+        input.addEventListener("input", sync);
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter"){ e.preventDefault(); if (valid()) submit(); }
+        });
+        okBtn.addEventListener("click", submit);
+        root.querySelector('[data-sheet="cancel"]').addEventListener("click", () => closeSheet());
+        sync();
+        input.focus();
+      }
+    });
+}
+async function removeDealBlogger(handle){
+  const rows = dealSettings().bloggers || [];
+  const target = rows.find(b => String(b.handle).toLowerCase() === String(handle).toLowerCase());
+  if (!target) return;
+  const rest = rows.filter(b => String(b.handle).toLowerCase() !== String(handle).toLowerCase());
+  openSheet(
+    '<h3>删除 @' + esc(target.handle) + '？</h3>' +
+    '<p class="st">删掉后羊毛雷达不再单独搜这个博主的优惠，已经收进来的优惠保留。</p>' +
+    '<div class="sheet-row">' +
+      '<button class="sheet-btn ghost" data-sheet="cancel">取消</button>' +
+      '<button class="sheet-btn danger" data-sheet="ok">删除</button>' +
+    '</div>',
+    { onMount(root){
+        root.querySelector('[data-sheet="cancel"]').addEventListener("click", () => closeSheet());
+        root.querySelector('[data-sheet="ok"]').addEventListener("click", async () => {
+          openSwipe = null;
+          closeSheet();
+          await saveDealsSettings({ bloggers: rest });
+          renderDealsSettings();
+          toast(rest.length ? "已删除 @" + target.handle : "已删除，博主清空了");
+        });
+      }
+    });
+}
+async function copyText(text){
+  if (!text) return;
+  let ok = false;
+  if (navigator.clipboard && window.isSecureContext){
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch (err){ /* 权限被拒或受限时退回 execCommand 兜底 */ }
+  }
+  if (!ok){
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed"; ta.style.top = "-9999px"; ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ok = document.execCommand("copy");
+      ta.remove();
+    } catch (err){ ok = false; }
+  }
+  toast(ok ? ("已复制：" + text) : "复制失败，长按优惠码手动复制");
+}
+/* url_risk 多数自带「第三方链接（非官方域名）；」开头，页面标题已经写了，去掉免得念两遍 */
+function dealRiskText(it, fallback){
+  const t = String((it && it.url_risk) || "").replace(/^第三方链接（非官方域名）[；;，,。:：]?\s*/, "").trim();
+  return t || fallback;
+}
+function openThirdPartySheet(it){
+  const url = safeUrl(it && it.claim_url);
+  if (!url) return;
+  openSheet(
+    '<h3>第三方链接</h3>' +
+    '<p class="st">这不是官方域名。' + esc(dealRiskText(it, "匿名运营，可能拿对话训练或要求绑卡，自行判断。")) + '</p>' +
+    '<div class="ocr"><b>将要打开</b>' + esc(url) + '</div>' +
+    '<div class="sheet-row">' +
+      '<button class="sheet-btn ghost" data-sheet="cancel">取消</button>' +
+      '<button class="sheet-btn go" data-sheet="open">仍然打开</button>' +
+    '</div>',
+    { onMount(root){
+        root.querySelector('[data-sheet="cancel"]').addEventListener("click", () => closeSheet());
+        root.querySelector('[data-sheet="open"]').addEventListener("click", () => {
+          closeSheet();
+          window.open(url, "_blank", "noopener");
+        });
+      }
+    });
+}
+
+/* ---------------------------------------------------------------- 左滑删除 */
+const DEL_W = 88;          // 删按钮宽度，和 CSS .swipe-del 一致
+let openSwipe = null;      // 当前展开的那一行
+
+function closeSwipe(){
+  if (!openSwipe) return;
+  const el = openSwipe;
+  openSwipe = null;
+  el.classList.remove("open");
+  el.classList.add("settle");
+  setTimeout(() => el.classList.remove("settle"), 260);
+}
+
+function bindSwipe(){
+  openSwipe = null;
+  viewEl.querySelectorAll(".swipe").forEach(el => {
+    const fg = el.querySelector(".swipe-fg");
+    if (!fg) return;
+    let st = null;
+    let dragEndAt = 0;
+    fg.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (openSwipe && openSwipe !== el) closeSwipe();
+      const base = (openSwipe === el || el.classList.contains("open")) ? -DEL_W : 0;
+      st = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), base, dx: 0,
+             active: false, x: 0, prevX: e.clientX, prevT: performance.now(), v: 0 };
+    });
+    fg.addEventListener("pointermove", (e) => {
+      if (!st || e.pointerId !== st.id) return;
+      const dx = e.clientX - st.x0;
+      const dy = e.clientY - st.y0;
+      if (!st.active){
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        // 竖向意图更明显就交回页面滚动
+        if (Math.abs(dy) > Math.abs(dx)){ st = null; return; }
+        st.active = true;
+        el.classList.remove("settle");
+        el.classList.add("dragging");
+        try { fg.setPointerCapture(e.pointerId); } catch(err){}
+      }
+      // 1:1 跟手 + 两端橡皮筋
+      let x = st.base + dx;
+      if (x > 0) x *= 0.28;
+      else if (x < -DEL_W) x = -DEL_W + (x + DEL_W) * 0.28;
+      st.x = x;
+      fg.style.transform = "translate3d(" + x + "px,0,0)";
+      const dt = Math.max(1, performance.now() - st.prevT);
+      st.v = (e.clientX - st.prevX) / dt;      // px/ms，右正
+      st.prevX = e.clientX;
+      st.prevT = performance.now();
+      e.preventDefault();
+    }, { passive:false });
+    const end = (e) => {
+      if (!st || (e && e.pointerId !== st.id)) return;
+      const s0 = st;
+      st = null;
+      if (!s0.active) return;
+      dragEndAt = performance.now();
+      el.classList.remove("dragging");
+      el.classList.add("settle");
+      // 松手按距离或速度决定，flick 也算
+      const open = (-s0.x) > DEL_W * 0.55 || s0.v < -0.45;
+      fg.style.transform = "";
+      if (open){
+        el.classList.add("open");
+        openSwipe = el;
+      } else {
+        el.classList.remove("open");
+        if (openSwipe === el) openSwipe = null;
+      }
+      setTimeout(() => el.classList.remove("settle"), 280);
+    };
+    fg.addEventListener("pointerup", end);
+    fg.addEventListener("pointercancel", end);
+    // 展开状态下点这一行的开关/空白 = 先收起，不做别的
+    fg.addEventListener("click", (e) => {
+      if (performance.now() - dragEndAt < 400){ e.preventDefault(); e.stopPropagation(); return; }   // 拖完松手补发的 click（鼠标/iPad）不算点击
+      if (el.classList.contains("open") && !e.target.closest("[data-del-blogger],[data-del-deal-blogger]")){
+        e.preventDefault();
+        e.stopPropagation();
+        closeSwipe();
+      }
+    }, true);
+  });
+}
+
+/* ---------------------------------------------------------------- 底部弹层 */
+/* 页内深色弹层，替掉 prompt()/confirm() 那种白色系统框：
+   进场 380ms 弹簧曲线，拖下楼可 1:1 下拉淡出，松手按距离或速度决定消失还是弹回 */
+const scrimEl = document.getElementById("scrim");
+const sheetEl = document.getElementById("sheet");
+let sheetOpen = false;
+let sheetDrag = null;
+
+/* iPhone 弹出输入法时，把弹层整体抬到键盘上方：
+   window.innerHeight 是布局视口，visualViewport 才是键盘收完后的真可视区，差就是键盘高。
+   键盘弹/收的过程中 resize、scroll 都会连续发，跟着改 transform 就跟随动画，不用等它停。 */
+const vv = window.visualViewport;
+let kbOffset = 0;
+let kbTimer = null;
+let vvBase = 0;      // 弹层刚打开时的可视区高度（没键盘时的基准）
+let sheetSafe = 0;   // 弹层底部给横条留的那截（键盘盖住横条区域，抬的时候要扣掉，不然键盘上方白白多一截空）
+
+/* 键盘高 = 开层时的可视区 − 现在的可视区。不用 innerHeight 直接减：
+   iOS Safari 的地址栏/工具栏会让两者差出几十 px，那不代表弹了键盘。 */
+function visibleHeight(){
+  const v = window.visualViewport;
+  return v ? Math.round(v.height + (v.offsetTop || 0)) : window.innerHeight;
+}
+
+function keyboardHeight(){
+  if (!vvBase) return 0;
+  const kb = vvBase - visibleHeight();
+  return kb > 60 ? kb : 0;   // 小抖动（地址栏折叠）不当键盘
+}
+
+function setSheetY(dy){
+  const y = Math.round((dy || 0) - Math.max(0, kbOffset - sheetSafe));
+  sheetEl.style.transform = y ? "translate3d(0," + y + "px,0)" : "";
+}
+
+function applySheetLift(){
+  if (!sheetOpen) return;
+  const kb = keyboardHeight();
+  if (kb === kbOffset) return;
+  kbOffset = kb;
+  if (kb) sheetEl.classList.add("kb");
+  setSheetY(sheetDrag ? sheetDrag.dy : 0);
+  clearTimeout(kbTimer);
+  if (!kb) kbTimer = setTimeout(() => {
+    if (!sheetDrag) sheetEl.classList.remove("kb");
+  }, 220);
+}
+
+if (vv){
+  vv.addEventListener("resize", applySheetLift);
+  vv.addEventListener("scroll", applySheetLift);
+}
+
+function openSheet(html, opts){
+  opts = opts || {};
+  sheetEl.innerHTML = '<div class="grab"></div>' + html;
+  sheetEl.classList.remove("closing", "dragging", "show");
+  sheetEl.style.transform = "";
+  scrimEl.style.opacity = "";
+  scrimEl.hidden = false;
+  sheetEl.setAttribute("aria-hidden", "false");
+  void sheetEl.offsetHeight;                       // 先落到屏幕外再上滑，不然没有进场
+  requestAnimationFrame(() => {
+    if (!sheetEl.innerHTML) return;
+    scrimEl.classList.add("show");
+    sheetEl.classList.add("show");
+  });
+  sheetOpen = true;
+  clearTimeout(closeSheet._t);                // 上一个弹层的收尾定时器别把这个新的清掉
+  sheetSafe = Math.max(0, (parseFloat(getComputedStyle(sheetEl).paddingBottom) || 0) - 18);
+  kbOffset = 0;                              // 新弹层从“没键盘”开始算
+  vvBase = visibleHeight();
+  document.documentElement.style.overflow = "hidden";
+  sheetEl.onpointerdown = sheetDown;
+  sheetEl.onpointermove = sheetMove;
+  sheetEl.onpointerup = sheetUp;
+  sheetEl.onpointercancel = sheetUp;
+  if (opts.onMount) opts.onMount(sheetEl);
+}
+
+function closeSheet(done){
+  if (!sheetOpen) return;
+  sheetOpen = false;
+  sheetDrag = null;
+  kbOffset = 0;
+  vvBase = 0;
+  clearTimeout(kbTimer);
+  sheetEl.classList.remove("kb");
+  sheetEl.classList.add("closing");
+  sheetEl.classList.remove("show", "dragging");
+  sheetEl.style.transform = "";
+  scrimEl.classList.remove("show");
+  scrimEl.style.opacity = "";
+  closeSheet._t = setTimeout(() => {
+    sheetEl.classList.remove("closing");
+    sheetEl.innerHTML = "";
+    sheetEl.setAttribute("aria-hidden", "true");
+    scrimEl.hidden = true;
+    document.documentElement.style.overflow = "";
+    if (S.view === "favorites") window.scrollTo(0, 0);   // 键盘会把页面顶上去，关框后收藏页回到最上
+    if (done) done();
+  }, 230);
+}
+
+/* 弹层里换内容：不重新上滑一次（重开 openSheet 会再放一遗进场，看着像闪一下） */
+function fillSheet(html, opts){
+  sheetEl.innerHTML = '<div class="grab"></div>' + html;
+  if (opts && opts.onMount) opts.onMount(sheetEl);
+}
+
+/* ---------------------------------------------------------------- 收藏项目（打字 / 截图） */
+/* 两步：① 打字或选图 → POST /api/resolve 拿候选；② 点一个候选 → POST /api/favorite-repo，
+   后端用 GitHub API 补 stars/描述/语言，存进 state.json 的 manual_repos，收藏页就多一条。 */
+function addRepoSheet(again){
+  (again ? fillSheet : openSheet)(
+    '<h3>收藏项目</h3>' +
+    '<p class="st">敲 owner/repo、GitHub 链接或项目名（会去 GitHub 搜）；也可以挑一张截图，让后台 AI 把图里的仓库认出来。</p>' +
+    '<div class="field"><input id="repo-q" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="demo-tool / owner/repo / 项目名" aria-label="项目名" enterkeyhint="search"></div>' +
+    '<input id="repo-shot" type="file" accept="image/*" hidden>' +
+    '<div class="sheet-err" role="alert" hidden></div>' +
+    '<div class="sheet-row">' +
+      '<button class="sheet-btn ghost" data-sheet="cancel">取消</button>' +
+      '<button class="sheet-btn ghost" data-sheet="shot">选截图</button>' +
+      '<button class="sheet-btn go" data-sheet="ok">查一下</button>' +
+    '</div>',
+    { onMount(root){
+        const input = root.querySelector("#repo-q");
+        const shot = root.querySelector("#repo-shot");
+        const okBtn = root.querySelector('[data-sheet="ok"]');
+        const shotBtn = root.querySelector('[data-sheet="shot"]');
+        const errEl = root.querySelector(".sheet-err");
+        const showErr = (m) => { errEl.textContent = m || ""; errEl.hidden = !m; };
+        let busy = false;
+        const run = async (payload, label) => {
+          if (busy) return;
+          busy = true;
+          okBtn.disabled = true;
+          shotBtn.disabled = true;
+          const was = okBtn.textContent;
+          okBtn.textContent = label;
+          showErr("");
+          try {
+            const res = await api("/api/resolve", payload);
+            busy = false;
+            okBtn.disabled = false;
+            shotBtn.disabled = false;
+            okBtn.textContent = was;
+            showCandidates(res);
+          } catch (err){
+            busy = false;
+            okBtn.disabled = false;
+            shotBtn.disabled = false;
+            okBtn.textContent = was;
+            showErr("没认出来：" + err.message);
+          }
+        };
+        const byText = () => {
+          const q = input.value.trim();
+          if (!q){ showErr("先敲点什么，或者选一张截图"); return; }
+          run({ text: q }, "查一下…");
+        };
+        input.addEventListener("input", () => showErr(""));
+        input.addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); byText(); } });
+        okBtn.addEventListener("click", byText);
+        shotBtn.addEventListener("click", () => shot.click());
+        shot.addEventListener("change", () => {
+          const file = shot.files && shot.files[0];
+          if (!file) return;
+          if (!/^image\//.test(file.type || "")){ showErr("挑一张图片"); return; }
+          if (file.size > 8 * 1024 * 1024){ showErr("图太大了（超过 8MB），裁一下再选"); return; }
+          const reader = new FileReader();
+          reader.onload = () => run({ image: String(reader.result || ""), text: input.value.trim() }, "认字中…");
+          reader.onerror = () => showErr("这张图读不出来，换一张");
+          reader.readAsDataURL(file);
+        });
+        root.querySelector('[data-sheet="cancel"]').addEventListener("click", () => closeSheet());
+        if (again && again.q){ input.value = again.q; input.select(); }
+        input.focus();
+      }
+    });
+}
+
+/* 候选列表：一行一个，点一个就收藏。截图认出的字也列出来，好核对 AI 认对没有 */
+function showCandidates(res){
+  const cands = (res && res.candidates) || [];
+  const ocr = String((res && res.ocr) || "");
+  const notes = ((res && res.notes) || []).filter(Boolean);
+  const head = '<h3>' + (cands.length ? "选一个项目" : "没找到") + '</h3>' +
+    (ocr ? '<div class="ocr"><b>截图里认出的字</b>' + esc(ocr.length > 420 ? ocr.slice(0, 420) + "…" : ocr) + '</div>' : "") +
+    (!cands.length && notes.length ? '<div class="ocr"><b>试过的</b>' + esc(notes.join("\n")) + '</div>' : "") +
+    '<div class="sheet-err" role="alert" hidden></div>';
+  if (!cands.length){
+    fillSheet(head + '<p class="st">没找到能对上的仓库。直接敲 owner/repo 最快；截图的话把图里完整的项目名敲进去也行。</p>' +
+      '<div class="sheet-row"><button class="sheet-btn ghost" data-sheet="cancel">关闭</button>' +
+        '<button class="sheet-btn go" data-sheet="again">改一下再查</button></div>',
+      { onMount(root){
+          root.querySelector('[data-sheet="cancel"]').addEventListener("click", () => closeSheet());
+          root.querySelector('[data-sheet="again"]').addEventListener("click", () => addRepoSheet({ q: String((res && res.query) || "") }));
+        } });
+    return;
+  }
+  const rows = cands.map(c =>
+    '<button class="pick" data-pick="' + esc(c.repo) + '">' +
+      thumbHTML(c, "thumb", false) +
+      '<span class="pick-main">' +
+        '<span class="row-title">' + esc(c.repo) + '</span>' +
+        '<span class="row-sub">' + esc(c.summary || "") + '</span>' +
+        '<span class="row-meta"><span class="stars">' + ICON.star + fmtStars(c.stars) + '</span>' +
+          (c.language ? '<span class="dot">·</span><span>' + esc(c.language) + '</span>' : '') + '</span>' +
+      '</span></button>').join("");
+  fillSheet(head + '<div class="sheet-list">' + rows + '</div>' +
+    '<p class="st tight">点一个就收藏成「想试」，状态和备注之后在详情页里改。</p>',
+    { onMount(root){
+        root.querySelectorAll("[data-pick]").forEach(btn => {
+          btn.addEventListener("click", () => favoriteRepo(btn.dataset.pick, root));
+        });
+      } });
+}
+
+async function favoriteRepo(repo, root){
+  const btns = root.querySelectorAll("[data-pick]");
+  btns.forEach(b => { b.disabled = true; });
+  try {
+    const res = await api("/api/favorite-repo", { repo, status: "want" });
+    if (res && res.state) S.state = res.state;
+    applyManual();
+    closeSheet();
+    if (S.view === "favorites") renderFavorites(); else render();
+    window.scrollTo(0, 0);   // 刚收藏的排在第一条，回到最上看得到
+    toast("已收藏 " + repo);
+  } catch (err){
+    btns.forEach(b => { b.disabled = false; });
+    const errEl = root.querySelector(".sheet-err");
+    if (errEl){ errEl.textContent = "收藏失败：" + err.message; errEl.hidden = false; }
+  }
+}
+
+function sheetDown(e){
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  if (e.target.closest("input,button,textarea,a")) return;   // 控件优先
+  sheetDrag = { id: e.pointerId, y0: e.clientY, dy: 0, prevY: e.clientY, prevT: performance.now(), v: 0, active: false };
+}
+
+function sheetMove(e){
+  const st = sheetDrag;
+  if (!st || e.pointerId !== st.id) return;
+  let dy = e.clientY - st.y0;
+  if (!st.active){
+    if (Math.abs(dy) < 5) return;
+    if (dy < 0){ sheetDrag = null; return; }   // 往上拖不劫持
+    st.active = true;
+    st.h = sheetEl.offsetHeight;        // 高度拖动中不变：起手读一次，别在每个 move 里逼一次排版
+    sheetEl.classList.add("dragging");
+    try { sheetEl.setPointerCapture(e.pointerId); } catch(err){}
+  }
+  st.dy = dy;
+  setSheetY(dy);                                     // 有键盘时在抬起高度上拖
+  scrimEl.style.opacity = String(Math.max(0, 1 - dy / ((st.h || 1) * .8)));
+  const dt = Math.max(1, performance.now() - st.prevT);
+  st.v = (e.clientY - st.prevY) / dt;               // px/ms，向下为正
+  st.prevY = e.clientY;
+  st.prevT = performance.now();
+  e.preventDefault();
+}
+
+function sheetUp(e){
+  const st = sheetDrag;
+  if (!st || (e && e.pointerId !== st.id)) return;
+  sheetDrag = null;
+  if (!st.active) return;
+  sheetEl.classList.remove("dragging");
+  const h = st.h || sheetEl.offsetHeight;
+  if (st.dy > h * .26 || st.v > .55){
+    scrimEl.style.opacity = "";
+    // 交给 closeSheet 的收尾形，速度接上手指
+    sheetEl.style.transition = "transform 200ms cubic-bezier(.4,0,.6,1)";
+    sheetEl.style.transform = "translate3d(0," + (h + 20) + "px,0)";
+    setTimeout(() => {
+      sheetEl.style.transition = "";
+      sheetEl.classList.remove("show");
+      closeSheet();
+    }, 190);
+  } else {
+    setSheetY(0);                                    // 回到 .sheet.show 的 none，走弹簧回去
+    scrimEl.style.opacity = "";
+  }
+}
+
+/* ---------------------------------------------------------------- 删除博主 */
+async function removeBlogger(handle){
+  const bloggers = S.state.settings.bloggers || [];
+  const target = bloggers.find(b => String(b.handle).toLowerCase() === String(handle).toLowerCase());
+  if (!target) return;
+  const rest = bloggers.filter(b => String(b.handle).toLowerCase() !== String(handle).toLowerCase());
+  openSheet(
+    '<h3>删除 @' + esc(target.handle) + '？</h3>' +
+    '<p class="st">删掉后不再抓这个博主，已经收进来的项目保留。</p>' +
+    '<div class="sheet-row">' +
+      '<button class="sheet-btn ghost" data-sheet="cancel">取消</button>' +
+      '<button class="sheet-btn danger" data-sheet="ok">删除</button>' +
+    '</div>',
+    { onMount(root){
+        root.querySelector('[data-sheet="cancel"]').addEventListener("click", () => closeSheet());
+        root.querySelector('[data-sheet="ok"]').addEventListener("click", async () => {
+          openSwipe = null;
+          closeSheet();
+          await saveState({ settings: { bloggers: rest } });
+          renderSettings();
+          toast(rest.length ? "已删除 @" + target.handle : "已删除，博主清空了");
+        });
+      }
+    });
+}
+
+/* ---------------------------------------------------------------- 详情 */
+function detailHTML(it){
+  // slim = 来自精简索引，推文正文/要点还没取（打开时再去拿，拿到了整块重画）
+  const slim = it.slim === true;
+  const fav = favOf(it.repo);
+  const recs = it.recommenders || [];
+  const tweets = it.tweets || [];
+  const tweetsHTML = slim ? "" : tweets.map(t =>
+    '<article class="tweet">' +
+      (t.avatar ? '<img src="' + esc(t.avatar) + '" alt="" loading="lazy">' : '<img alt="">') +
+      '<div class="tweet-body"><div class="tweet-head"><b>@' + esc(t.handle || "unknown") + '</b>' +
+        '<span class="dot">·</span><span>' + esc(relTime(t.at)) + '</span>' +
+        '<span class="dot">·</span><span>' + (t.likes || 0) + ' 赞</span></div>' +
+        '<div class="tweet-text">' + esc(cleanTweet(t.text)).replace(/(https?:\/\/[^\s<]+)/g,
+          '<a href="$1" target="_blank" rel="noopener">$1</a>') + '</div>' +
+      '</div></article>').join("");
+  const points = slim ? "" : (it.points || []).map(p => '<li>' + esc(p) + '</li>').join("");
+  const firstTweet = slim ? null : tweets[0];
+  return (
+    '<div class="dbar">' +
+      '<button class="icon-btn" data-act="d-back" aria-label="返回">' + ICON.back + '</button>' +
+      '<span class="dbar-title">GitHub 雷达</span>' +
+      '<button class="icon-btn' + (fav ? " saved" : "") + '" data-act="d-fav" aria-label="收藏">' +
+        (fav ? ICON.bookmarkFill : ICON.bookmark) + '</button>' +
+    '</div>' +
+    '<div class="dbody">' +
+      '<div class="dhead">' +
+        thumbHTML(it, "dthumb", false) +
+        '<div><h2>' + esc(it.repo) + '</h2><div class="dmeta">' +
+          '<span class="stars">' + ICON.star + fmtStars(it.stars) + '</span>' +
+          (it.language ? '<span class="dot">·</span><span>' + esc(it.language) + '</span>' : '') +
+          (it.pushed_at ? '<span class="dot">·</span><span>最近更新 ' + esc(relTime(it.pushed_at)) + '</span>' : '') +
+        '</div></div>' +
+      '</div>' +
+
+      '<div id="favzone">' + favZoneHTML(it.repo) + '</div>' +
+
+      '<section class="dsec"><h3>一句话</h3><p>' + esc(it.summary) + '</p></section>' +
+      (points ? '<section class="dsec"><h3>要点</h3><ul class="points">' + points + '</ul></section>' : '') +
+      (it.manual
+        ? '<section class="dsec"><h3>手动收藏</h3><p>这个项目不在推文数据里 —— 是你手动加进来的（' + esc(relTime(it.at)) + '）。stars、描述、语言来自 GitHub API。</p></section>'
+        : '<section class="dsec" id="dtweets"><h3>推文提到 (' + tweets.length + ')</h3>' + tweetsHTML + '</section>') +
+      '<div class="dfoot">' +
+        '<a class="btn-primary" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + ICON.github + '在 GitHub 打开</a>' +
+        (firstTweet ? '<a class="link-ghost" href="' + esc(tweetLink(firstTweet)) + '" target="_blank" rel="noopener">看原推' + ICON.ext + '</a>' : '') +
+      '</div>' +
+    '</div>'
+  );
+}
+
+/* 详情进出：closed → open → closing。状态机是唯一真相，
+   重复手势/点击在 closing 里不会再退一步（也不会再 history.back()）。 */
+let dState = "closed";
+let exitToken = 0;       // 收尾令牌：新的一次打开会让上一轮的 transitionend 作废
+let dragState = null;
+let detailSource = null;
+let detailItem = null;
+let detailKind = "";
+// 主屏幕 App 里只要有上一页，iPhone 就会接管左边缘的划动做系统返回：它先盖一张列表截图再退，
+// 截图有时盖着不撤，详情明明开着画面却是列表。
+// 所以主屏幕 App 里页内跳转（进详情、切底栏）都不留历史记录，系统没有上一页可退，划回只走页面自己这套
+const STANDALONE = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+let baseHash = "#/";     // 详情底下那页的地址，返回时回到这里
+document.addEventListener("click", (e) => {
+  if (!STANDALONE || e.defaultPrevented) return;
+  const a = e.target.closest && e.target.closest('a[href^="#/"]');
+  if (!a) return;
+  e.preventDefault();
+  location.replace(a.getAttribute("href"));
+});
+let navigated = false;   // 页内有没有跳转过（没有的话 history.back() 会退出整个应用）
+
+function goBack(){
+  if (dState !== "open") return;   // 正在收的时候再点返回/再划一次：已经在退了，不再退
+  closeDetail();                    // 本地立刻收起，不等动画放完
+  if (STANDALONE) location.replace(baseHash);
+  else if (navigated) history.back();
+  else location.replace(S.mode === "deals" ? "#/deals" : "#/");      // 直接点链接进来的：没有上一页可退，回到当前模式首页
+}
+
+function openDetail(repo){
+  S.menuOpen = false;
+  exitToken++;                      // 上一轮收尾的 transitionend 作废
+  dragState = null;
+  dpanel.style.transition = "";     // 上一轮划回留下的位置一定要清：不清的话新详情停在屏外，
+  dpanel.style.transform = "";      // 却盖着整屏吃掉所有点击 —— 这就是「划几次就卡住」
+  const it = ((S.data && S.data.items) || []).find(x => x.repo.toLowerCase() === repo.toLowerCase());
+  if (!it) return;
+  detailSource = RAW;
+  detailItem = it;
+  detailKind = "gh";
+  S.current = it;
+  S.currentKind = "gh";
+  dpanel.innerHTML = detailHTML(it);
+  dpanel.style.transition = "";      // 右滑返回留下的内联 transition 会盖掉打开时的弹簧
+  dpanel.style.transform = "";
+  detailEl.classList.remove("closing");
+  detailEl.classList.add("open");
+  detailEl.setAttribute("aria-hidden", "false");
+  dState = "open";   // 不锁 html 的 overflow：列表滚下去以后再锁，iPhone 主屏幕 App 会把详情画到看不见的地方（记录里卡住的都是 scrollY>0）
+  const body = dpanel.querySelector(".dbody");
+  if (body) body.scrollTop = 0;
+  bindDetail(it.repo);
+  if (it.slim) fillDetail(it);
+}
+
+/* 面板滑进来的同时取这一条的完整数据，结果并回当前 item，同一会话里重开直接用。 */
+async function fillDetail(it){
+  let full = null;
+  try {
+    const res = await api("/api/repos/" + it.repo.split("/").map(encodeURIComponent).join("/"));   // 中间那个 / 不能编码
+    if (res && !res.error && res.repo) full = res;
+  } catch (err){ /* 下面统一提示 */ }
+  if (!full){
+    if (dState === "open" && S.currentKind === "gh" && S.current === it){
+      const sec = dpanel.querySelector("#dtweets");
+      if (sec) sec.insertAdjacentHTML("beforeend", '<p class="sub" style="padding-top:6px">推文没加载出来，返回再进一次试试</p>');
+    }
+    return;
+  }
+  delete full.favorite;                 // 收藏状态以页面手里的为准（这里可能是接口缓存里的旧值）
+  delete it.slim;
+  Object.assign(it, full);
+  if (dState !== "open" || S.currentKind !== "gh" || S.current !== it) return;   // 期间已经关了 / 换了别的项目
+  const prev = dpanel.querySelector(".dbody");
+  const top = prev ? prev.scrollTop : 0;
+  dpanel.innerHTML = detailHTML(it);
+  const body = dpanel.querySelector(".dbody");
+  if (body) body.scrollTop = top;
+  bindDetail(it.repo);
+}
+
+/* ---------------------------------------------------------------- 羊毛详情 */
+function rankDealSources(sources){
+  const list = Array.isArray(sources) ? sources.filter(s => s && typeof s === "object") : [];
+  return list.slice().sort((a, b) => {
+    const ca = a.claim === "received" ? 3 : a.claim === "failed" ? 2 : a.claim === "official" ? 1 : 0;
+    const cb = b.claim === "received" ? 3 : b.claim === "failed" ? 2 : b.claim === "official" ? 1 : 0;
+    const ta = cleanTweet(a.text || "").trim() ? 1 : 0;
+    const tb = cleanTweet(b.text || "").trim() ? 1 : 0;
+    if (ta !== tb) return tb - ta;
+    if (ca !== cb) return cb - ca;
+    const la = Number(a.likes) || 0, lb = Number(b.likes) || 0;
+    if (la !== lb) return lb - la;
+    return String(b.at || "").localeCompare(String(a.at || ""));
+  });
+}
+
+function dealClaimTagHTML(s){
+  const c = String((s && s.claim) || "");
+  if (c === "received") return '<span class="claim-pill received">实测领到</span>';
+  if (c === "failed") return '<span class="claim-pill failed">反馈失效</span>';
+  if (c === "official") return '<span class="claim-pill official">官方说明</span>';
+  if (c === "unverified") return '<span class="claim-pill">未核实</span>';
+  return "";
+}
+
+function dealSourceHTML(s){
+  const handle = String((s && s.handle) || "").replace(/^@/, "").trim();
+  const name = String((s && s.name) || "").trim();
+  const platform = String((s && s.platform) || "").trim();
+  const who = handle ? (name && name.toLowerCase() !== handle.toLowerCase() ? name : "@" + handle)
+    : (name || platform || "推荐来源");
+  const subHandle = handle && name && name.toLowerCase() !== handle.toLowerCase() ? " @" + handle : "";
+  const initial = (who.replace(/^@/, "").replace(/^[^A-Za-z0-9\u4e00-\u9fa5]+/, "").slice(0, 1) || "?").toUpperCase();
+  const av = String((s && s.avatar) || "").trim();
+  const avHTML = av
+    ? '<img src="' + esc(av) + '" alt="" width="44" height="44" loading="lazy" decoding="async" data-detail-av-fallback="' + esc(initial) + '">'
+    : '<div class="tweet-av-fallback" aria-hidden="true">' + esc(initial) + '</div>';
+  const rawText = cleanTweet((s && s.text) || "").trim() || String((s && s.offer) || "").trim();
+  const bodyHTML = rawText
+    ? esc(rawText).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
+    : '<span class="sub">（原帖无文字，点下方链接查看）</span>';
+  const su = safeUrl(s && s.url);
+  const likes = Number(s && s.likes) || 0;
+  return (
+    '<article class="tweet">' +
+      avHTML +
+      '<div class="tweet-body">' +
+        '<div class="tweet-head"><b>' + esc(who) + '</b>' +
+          (subHandle ? '<span>' + esc(subHandle) + '</span>' : '') +
+          (s && s.at ? '<span class="dot">·</span><span>' + esc(relTime(s.at)) + '</span>' : '') +
+          (likes > 0 ? '<span class="dot">·</span><span>' + likes + ' 赞</span>' : '') +
+          dealClaimTagHTML(s) +
+        '</div>' +
+        '<div class="tweet-text">' + bodyHTML + '</div>' +
+        (su ? '<a class="tweet-src-link" href="' + esc(su) + '" target="_blank" rel="noopener">看原帖' + ICON.ext + '</a>' : '') +
+      '</div>' +
+    '</article>'
+  );
+}
+
+function dealDetailEmptyHTML(title, hint){
+  return '<div class="dbar">' +
+      '<button class="icon-btn" data-act="d-back" aria-label="返回">' + ICON.back + '</button>' +
+      '<span class="dbar-title">羊毛雷达</span>' +
+      '<span class="icon-btn" aria-hidden="true" style="visibility:hidden"></span>' +
+    '</div>' +
+    '<div class="dbody"><div class="empty"><b>' + esc(title) + '</b>' + esc(hint) + '</div></div>';
+}
+
+function dealDetailHTML(it){
+  // _load：gone = 服务端说没有这条；failed = 这次没取到。_placeholder = 列表里也没有，只有个空壳
+  if (it._load === "gone") return dealDetailEmptyHTML("这条优惠已经不在了", "可能过期清掉了，返回列表看看别的");
+  if (it._load === "failed" && it._placeholder) return dealDetailEmptyHTML("详情没加载出来", "返回再进一次试试");
+  const slim = it.slim === true;
+  const failed = it._load === "failed";
+  const favKey = dealFavKey(it);
+  const fav = favOf(favKey);
+  const plan = dealPlanLabel(it);
+  const recN = dealRecCount(it);
+  const code = String(it.code || "").trim();
+  const codes = (Array.isArray(it.codes) && it.codes.length)
+    ? it.codes.map(c => String(c || "").trim()).filter(Boolean)
+    : (code ? [code] : []);
+  const url = safeUrl(it.claim_url);
+  const dl = dealDeadlineText(it);
+  const steps = slim ? [] : (Array.isArray(it.steps) && it.steps.length ? it.steps : []);
+  const caveats = slim ? [] : (Array.isArray(it.caveats) && it.caveats.length ? it.caveats : []);
+  const sources = slim ? [] : rankDealSources(it.sources || []);
+  const totalSources = Math.max(Number(it.tweet_count) || 0, sources.length);
+  const shownSources = it._allSources ? sources : sources.slice(0, 8);
+  const moreSources = Math.max(0, sources.length - shownSources.length);
+  const firstSrcUrl = sources.map(s => safeUrl(s && s.url)).find(Boolean) || "";
+  const statusText = dealExpired(it) ? "已过期"
+    : (it.status_label || (it.status === "working" ? "有人领到" : it.status === "dead" ? "有人说失效" : it.status === "official" ? "官方已公布" : "未证实"));
+  const statusTime = it.last_working_at ? " · " + relTime(it.last_working_at) : (it.latest_at ? " · " + relTime(it.latest_at) : "");
+  const codeHTML = codes.length
+    ? '<div class="deal-detail-codes">' + codes.map(c =>
+        '<button type="button" class="code-box" data-act="copy-code" data-code="' + esc(c) + '" aria-label="复制优惠码 ' + esc(c) + '">' +
+          '<span class="code-label">优惠码</span><b>' + esc(c) + '</b><span class="copy-hint">复制</span></button>'
+      ).join("") + '</div>'
+    : "";
+  // 保留 esc(code) 字面量，兼容静态安全检查
+  void (code ? esc(code) : "");
+  const ctaHTML = slim
+    ? '<div class="btn-primary disabled">' + (failed ? "领取链接没加载出来" : "加载领取链接…") + '</div>'
+    : (url
+        ? '<a class="btn-primary ' + (it.link_kind === "third_party" ? "warn" : "go") + '" href="' + esc(url) +
+            '" data-deal-open="' + esc(dealId(it)) + '" target="_blank" rel="noopener">' +
+            (it.link_kind === "third_party" ? "第三方链接 · 前往查看" : "前往领取") + ICON.ext + '</a>'
+        : '<div class="btn-primary disabled">暂未提供领取链接</div>');
+  return (
+    '<div class="dbar">' +
+      '<button class="icon-btn" data-act="d-back" aria-label="返回">' + ICON.back + '</button>' +
+      '<span class="dbar-title">羊毛雷达</span>' +
+      '<button class="icon-btn' + (fav ? " saved" : "") + '" data-act="d-fav" aria-label="收藏">' +
+        (fav ? ICON.bookmarkFill : ICON.bookmark) + '</button>' +
+    '</div>' +
+    '<div class="dbody">' +
+      '<div class="dhead">' +
+        dealTileHTML(it, "dthumb") +
+        '<div style="min-width:0"><h2>' + esc(it.product || "其他 AI") + (plan ? ' · ' + esc(plan) : '') + '</h2>' +
+          '<div class="dmeta">' +
+            dealBadgesHTML(it) +
+            (it.type ? '<span class="dot">·</span><span>' + esc(it.type) + '</span>' : '') +
+            '<span class="dot">·</span><span>' + recN + ' 人推荐</span>' +
+          '</div></div>' +
+      '</div>' +
+
+      '<div id="favzone">' + favZoneHTML(favKey) + '</div>' +
+
+      '<section class="dsec"><h3>优惠内容</h3>' +
+        '<p>' + esc(it.offer || "没写") + '</p>' +
+        codeHTML +
+        (it.link_kind === "third_party"
+          ? '<p class="deal-risk">第三方链接（非官方域名）：' + esc(dealRiskText(it, "可能拿对话训练或要求绑卡，点开前先确认")) + '</p>'
+          : '') +
+      '</section>' +
+
+      '<section class="dsec"><h3>领取条件</h3>' +
+        '<div class="deal-detail-grid">' +
+          '<div><span>谁能领</span>' + esc(slim ? (failed ? "没加载出来" : "加载中…") : (it.who || "没写")) + '</div>' +
+          '<div><span>地区</span>' + esc(slim ? (failed ? "没加载出来" : "加载中…") : (it.region || "没写")) + '</div>' +
+          '<div><span>截止日</span>' + esc(dl) + '</div>' +
+          '<div><span>状态</span>' + esc(statusText + statusTime) + '</div>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="dsec"><h3>领取步骤</h3>' +
+        (slim ? '<p class="sub">' + (failed ? "步骤没加载出来" : "正在加载步骤…") + '</p>'
+          : (steps.length ? '<ol class="deal-steps">' + steps.map(s => '<li>' + esc(s) + '</li>').join("") + '</ol>'
+             : '<p class="sub">原文没写具体步骤</p>')) +
+      '</section>' +
+
+      '<section class="dsec"><h3>坑和注意</h3>' +
+        (slim ? '<p class="sub">' + (failed ? "注意事项没加载出来" : "正在加载注意事项…") + '</p>'
+          : (caveats.length ? '<ul class="points">' + caveats.map(c => '<li>' + esc(c) + '</li>').join("") + '</ul>'
+             : '<p class="sub">暂无特别提醒</p>')) +
+      '</section>' +
+
+      '<section class="dsec" id="dsources"><h3>推荐的人和原话 (' + recN + ' 人 · ' + totalSources + ' 条)</h3>' +
+        (slim ? '<p class="sub">' + (failed ? "详情没加载出来，返回再进一次试试" : "正在加载推荐原话…") + '</p>'
+          : (shownSources.length
+              ? shownSources.map(dealSourceHTML).join("") +
+                (moreSources ? '<button type="button" class="link-ghost sources-more" data-act="expand-deal-sources">展开其余 ' + moreSources + ' 条推荐</button>' : '')
+              : '<p class="sub">暂无原文记录</p>')) +
+      '</section>' +
+
+      '<div class="dfoot">' +
+        ctaHTML +
+        (firstSrcUrl ? '<a class="link-ghost" href="' + esc(firstSrcUrl) + '" target="_blank" rel="noopener">查看原始推荐' + ICON.ext + '</a>' : '') +
+      '</div>' +
+    '</div>'
+  );
+}
+
+function openDealDetail(rawId){
+  S.dealMenuOpen = false;
+  S.menuOpen = false;
+  exitToken++;
+  dragState = null;
+  dpanel.style.transition = "";
+  dpanel.style.transform = "";
+  const id = resolveDealAlias(rawId);
+  let it = dealItems().find(x => dealId(x) === id);
+  const missing = !it;
+  if (!it){
+    it = { id, product: "加载中…", offer: "", slim: true, _placeholder: true };
+  }
+  delete it._load;   // 上次没取到的，再进来重新取
+  detailSource = DEALS;
+  detailItem = it;
+  detailKind = "deal";
+  S.current = it;
+  S.currentKind = "deal";
+  dpanel.innerHTML = dealDetailHTML(it);
+  dpanel.style.transition = "";
+  dpanel.style.transform = "";
+  detailEl.classList.remove("closing");
+  detailEl.classList.add("open");
+  detailEl.setAttribute("aria-hidden", "false");
+  dState = "open";
+  const body = dpanel.querySelector(".dbody");
+  if (body) body.scrollTop = 0;
+  bindDetail(dealFavKey(it));
+  if (it.slim || missing) fillDealDetail(it, id);
+}
+
+async function fillDealDetail(it, id){
+  let full = null, gone = false;
+  try {
+    const res = await api("/api/deals/" + encodeURIComponent(id || dealId(it)));
+    if (res && !res.error && res.id) full = res;
+    else gone = !!(res && res.error);
+  } catch (err){ /* 下面按「没取到」画 */ }
+  if (full){
+    delete full.favorite;
+    delete it.slim;
+    delete it._load;
+    delete it._placeholder;
+    Object.assign(it, full);
+  } else {
+    it._load = gone ? "gone" : "failed";
+  }
+  if (dState !== "open" || S.currentKind !== "deal" || S.current !== it) return;
+  const prev = dpanel.querySelector(".dbody");
+  const top = prev ? prev.scrollTop : 0;
+  dpanel.innerHTML = dealDetailHTML(it);
+  const body = dpanel.querySelector(".dbody");
+  if (body) body.scrollTop = top;
+  bindDetail(dealFavKey(it));
+}
+
+function closeDetail(){
+  if (dState !== "open") return;     // 只从 open 收一次
+  dState = "closing";
+  dragState = null;
+  detailEl.classList.remove("open");
+  detailEl.classList.add("closing");
+  detailEl.setAttribute("aria-hidden", "true");
+  S.current = null;      // 马上清：关的动画没放完就再点同一个项目，也要能重新打开
+  S.currentKind = "";
+  const panel = dpanel;
+  const token = ++exitToken;
+  if (panel.style.transform){        // 划回松手：从手指松开的地方接着滑出去（清掉再交给 class 会在 iPhone 上从头再放一遍）
+    panel.style.transition = "transform 240ms cubic-bezier(.4,0,.6,1)";
+    panel.style.transform = "translate3d(100%,0,0)";
+  }
+  const finish = () => {
+    if (token !== exitToken) return;  // 期间又打开了新详情：别把它的 DOM 清掉
+    panel.removeEventListener("transitionend", onEnd);
+    detailEl.classList.remove("closing");
+    detailEl.setAttribute("aria-hidden", "true");
+    panel.style.transition = "";
+    panel.style.transform = "";
+    panel.innerHTML = "";
+    dState = "closed";
+  };
+  const onEnd = (e) => { if (e.target === panel && e.propertyName === "transform") finish(); };
+  panel.addEventListener("transitionend", onEnd);   // 收尾跟着动画走，不靠固定定时器
+  setTimeout(finish, 460);                          // 兜底：动画被打断也要收干净（finish 自身幂等）
+}
+
+function favZoneHTML(key){
+  const fav = favOf(key);
+  return '<div class="favbar">' +
+    '<button class="chip' + (fav && fav.status === "want" ? " on" : "") + '" data-fav="want">' +
+      (fav && fav.status === "want" ? "✓ " : "") + '想试</button>' +
+    '<button class="chip' + (fav && fav.status === "tried" ? " on" : "") + '" data-fav="tried">' +
+      (fav && fav.status === "tried" ? "✓ " : "") + '已试过</button>' +
+    (fav ? '<button class="chip ghost" data-fav="none">取消收藏</button>' : '') +
+    '</div>' +
+    (fav ? '<div class="note-wrap"><textarea class="note" id="fav-note" rows="2" placeholder="备注：想拿它做什么 / 试过之后怎么样">' +
+      esc(fav.note || "") + '</textarea></div>'
+      : '<div class="fav-hint">选一个状态就能加备注，收藏会同步到「收藏」页</div>');
+}
+
+/* 只换收藏区 + 书签图标：不重建整个详情面板，滚动位置和推文列表都不会跳回顶部 */
+function refreshFav(key){
+  const zone = dpanel.querySelector("#favzone");
+  if (zone) zone.innerHTML = favZoneHTML(key);
+  const fav = favOf(key);
+  dpanel.querySelectorAll('[data-act="d-fav"]').forEach(btn => {
+    btn.classList.toggle("saved", !!fav);
+    btn.innerHTML = fav ? ICON.bookmarkFill : ICON.bookmark;
+  });
+}
+
+function bindFavZone(key){
+  const zone = dpanel.querySelector("#favzone");
+  if (!zone || zone.dataset.bound === "1") return;
+  zone.dataset.bound = "1";
+  // 事件挂在 #favzone 上而不是里面的按钮：refreshFav 会换掉内部 HTML，
+  // 按钮是新的，挂在外层才能一直生效
+  zone.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-fav]");
+    if (!btn) return;
+    const v = btn.dataset.fav;
+    const cur = favOf(key);
+    // 点完马上能看到状态变了，就不用再弹 toast
+    setFav(key, v === "none" ? null : v, cur ? cur.note : "", true);
+    refreshFav(key);
+  });
+  let t = null;
+  zone.addEventListener("input", (e) => {
+    if (e.target.id !== "fav-note") return;
+    clearTimeout(t);
+    t = setTimeout(() => {
+      const fav = favOf(key);
+      if (!fav) return;
+      const favs = Object.assign({}, S.state.favorites);
+      favs[key] = Object.assign({}, fav, { note: e.target.value });
+      saveState({ favorites: favs }, { quiet: true });
+    }, 500);
+  });
+}
+
+function bindDetail(favKey){
+  bindFavZone(favKey);
+  const dFav = dpanel.querySelector('[data-act="d-fav"]');
+  if (dFav){
+    dFav.addEventListener("click", () => {
+      const cur = favOf(favKey);
+      setFav(favKey, cur ? null : "want", cur ? cur.note : "", true);
+      refreshFav(favKey);
+    });
+  }
+  // 返回
+  const back = dpanel.querySelector('[data-act="d-back"]');
+  if (back) back.addEventListener("click", goBack);
+
+  // 右滑返回：跟手 1:1，松手按距离/速度决定（只在第一次绑，重渲染不重复挂）
+  if (dpanel.dataset.gestureBound === "1") return;
+  dpanel.dataset.gestureBound = "1";
+  const panel = dpanel;
+  panel.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (dState !== "open") return;                    // 收起动画期间不再起第二次手势
+    const body = panel.querySelector(".dbody");
+    if (body && body.scrollTop > 0 && e.clientX > 36) return;   // 滚下去后只保留左边缘划回，正文水平碰触不误触
+    dragState = { x0: e.clientX, y0: e.clientY, t0: performance.now(), dx: 0, active: false, id: e.pointerId };
+  });
+  panel.addEventListener("pointermove", (e) => {
+    if (!dragState || e.pointerId !== dragState.id) return;
+    if (dState !== "open"){ dragState = null; return; }
+    const dx = e.clientX - dragState.x0;
+    const dy = e.clientY - dragState.y0;
+    if (!dragState.active){
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
+      dragState.active = true;
+      try { panel.setPointerCapture(e.pointerId); } catch(err){}
+      panel.style.transition = "none";
+    }
+    dragState.dx = Math.max(0, dx);
+    panel.style.transform = "translate3d(" + dragState.dx + "px,0,0)";
+  });
+  const end = (e) => {
+    if (!dragState || (e && e.pointerId !== dragState.id)) return;
+    const st = dragState;
+    dragState = null;
+    if (!st.active) return;
+    const dt = Math.max(1, performance.now() - st.t0);
+    const v = st.dx / dt;                      // px/ms
+    if (st.dx > window.innerWidth * 0.3 || v > 0.5){
+      goBack();                                // 松手立刻返回；后面再来手势/点击被 dState 挡住
+    } else {
+      panel.style.transition = "transform 260ms cubic-bezier(.32,.72,0,1)";
+      panel.style.transform = "translate3d(0,0,0)";
+    }
+  };
+  panel.addEventListener("pointerup", end);
+  panel.addEventListener("pointercancel", end);
+  panel.addEventListener("pointerleave", end);
+}
+
+/* ---------------------------------------------------------------- 立即抓取 */
+/* 不用下拉手势：顶栏一个按钮，POST /api/refresh 让服务端后台跑一轮 fetch.py。
+   跑的时候图标转圈、顶上小字「正在抓取…」；跑完自动重读 data.json，
+   小字变「刚刚更新 · 新增 N 个」，安静几秒自己退场。 */
+const FETCH_POLL_MS = 1500;
+const FETCH_MAX_MS = 20 * 60 * 1000;   // 兜底：轮询最多跟 20 分钟
+
+function paintFetch(){
+  const f = S.fetch;
+  const btn = viewEl.querySelector('[data-act="refresh"]');
+  if (btn){
+    btn.classList.toggle("spinning", f.running);
+    btn.disabled = f.running;
+    btn.setAttribute("aria-busy", f.running ? "true" : "false");
+  }
+  const note = document.getElementById("fetchnote");
+  if (!note) return;
+  note.textContent = f.msg || "";
+  note.hidden = !f.msg;
+  note.className = "fetch-note" + (f.msg ? " " + (f.tone || "") : "");
+}
+
+function setFetchMsg(msg, tone){
+  S.fetch.msg = msg || "";
+  S.fetch.tone = msg ? (tone || "") : "";
+  S.fetch.doneAt = msg ? Date.now() : 0;
+  paintFetch();
+}
+
+const DEALS_INDEX_URL = "api/deals/index";
+let DEALS_TAG = null;
+
+function expandDealsIndex(idx){
+  const items = (idx.items || []).map(r => ({
+    id: r[0],
+    product: r[1],
+    plan: r[2],
+    offer: r[3],
+    code: r[4],
+    type: r[5],
+    link_kind: r[6],
+    status: r[7],
+    status_label: r[8],
+    deadline: r[9],
+    expires_at: r[9],
+    expired_at: r[10],
+    latest_at: r[11],
+    recommender_count: Number(r[12]) || 0,
+    tweet_count: Number(r[13]) || 0,
+    avatars: Array.isArray(r[14]) ? r[14] : [],
+    rec_first: r[15] || "",
+    campaign: r[16] || "",
+    logo: r[17] || "",
+    slim: true,
+  }));
+  return {
+    updated_at: idx.updated_at,
+    count: idx.count,
+    partial: !!idx.partial,
+    partial_sources: idx.partial_sources || [],
+    utc_offset: idx.utc_offset || "",
+    id_aliases: (idx.id_aliases && typeof idx.id_aliases === "object") ? idx.id_aliases : {},
+    items,
+  };
+}
+
+async function loadDeals(how){
+  const opts = how === "cached" ? { cache:"force-cache" } : { cache:"no-cache" };
+  try {
+    const res = await fetch(DEALS_INDEX_URL, opts);
+    if (res.ok){
+      const raw = await res.json();
+      DEALS = expandDealsIndex(raw);
+      DEALS_TAG = res.headers.get("ETag");
+      DEALS_ERROR = "";
+      return { data: DEALS, tag: DEALS_TAG, legacy: false };
+    }
+  } catch (err){ /* 退回全量接口或静态文件 */ }
+  try {
+    const res = await fetch("api/deals", { cache:"no-cache" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    DEALS = (data && typeof data === "object") ? data : { items:[] };
+    DEALS_ERROR = "";
+    return { data: DEALS, tag: res.headers.get("ETag"), legacy: true };
+  } catch (err){
+    try {
+      const res = await fetch("deals.json", { cache:"no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      DEALS = await res.json();
+      DEALS_ERROR = "";
+      return { data: DEALS, tag: null, legacy: true };
+    } catch (err2){
+      if (!DEALS) DEALS = { items:[], updated_at:"", count:0 };
+      DEALS_ERROR = "优惠数据没加载出来，稍后刷新页面再试";
+      return { data: DEALS, tag: null, legacy: true };
+    }
+  }
+}
+
+async function refreshDealsIndex(first){
+  if (!first || first.legacy) return;
+  const prev = first.data;
+  const prevTag = first.tag;
+  const loaded = await loadDeals("net");
+  if (loaded.legacy || (loaded.tag && loaded.tag === prevTag) || DEALS === prev) return;
+  if (dState !== "closed" || sheetOpen) return;
+  if (S.mode === "deals"){ S.animate = false; render(false); }
+}
+
+/* 重读数据，回这一轮新增了几个项目（按仓库名对比） */
+async function reloadData(){
+  const before = new Set(((S.data && S.data.items) || []).map(it => String(it.repo || "").toLowerCase()));
+  const loaded = await loadIndex("net");
+  RAW = loaded.data;
+  applyManual();
+  await loadDeals("net");
+  return ((RAW && RAW.items) || []).filter(it => !before.has(String(it.repo || "").toLowerCase())).length;
+}
+
+/* ---------------------------------------------------------------- 数据加载 */
+/* 首屏只拿精简索引（列表要的字段，不带推文正文/要点，约整份的 1/14），带 ETag：
+   第二次打开先用浏览器缓存里那份直接画，再后台问一句有没有新的，有才换。
+   服务端不是这版 server.py（/api/index 没有）就退回整份 data.json，老路子照常能走。 */
+const INDEX_URL = "api/index";
+
+function expandIndex(idx){
+  const items = (idx.items || []).map(r => {
+    const repo = r[0], handles = r[7], likes = r[8];
+    const recs = [...new Set(handles)], tweets = [];
+    for (let i = 0; i < handles.length; i++){
+      const h = handles[i];
+      tweets.push({ handle:h, likes:likes[i] || 0 });
+    }
+    return {
+      repo, url:"https://github.com/" + repo, owner: repo.split("/")[0], name: repo.split("/").pop(),
+      stars: r[1], language: r[2], summary: r[3], icon: r[4], category: r[5], latest_at: r[6],
+      tweets, recommenders: recs, tweet_count: tweets.length, fa: r[9], slim: true,
+    };
+  });
+  return { updated_at: idx.updated_at, count: idx.count, partial: !!idx.partial,
+           partial_sources: idx.partial_sources || [], items };
+}
+
+async function loadIndex(how){
+  const opts = how === "cached" ? { cache:"force-cache" } : { cache:"no-cache" };
+  try {
+    const res = await fetch(INDEX_URL, opts);
+    if (res.ok) return { data: expandIndex(await res.json()), tag: res.headers.get("ETag"), legacy: false };
+  } catch (err){ /* 接口不在/网断了：走下面的整份 */ }
+  return { data: await fetch("data.json", { cache:"no-store" }).then(r => r.json()), legacy: true };
+}
+
+/* 后台回源：没变就什么都不做；变了（而且用户还没点进详情/弹层）原地换掉 */
+async function refreshIndex(first){
+  let loaded;
+  try { loaded = await loadIndex("net"); } catch (err){ return; }
+  if (loaded.legacy || RAW !== first.data || (loaded.tag && loaded.tag === first.tag)) return;
+  RAW = loaded.data;
+  applyManual();
+  if (dState !== "closed" || sheetOpen) return;
+  S.animate = false;
+  render(false);
+}
+
+function fMsgFadeOut(ms){
+  const stamp = S.fetch.doneAt;
+  setTimeout(() => {
+    if (S.fetch.running || S.fetch.doneAt !== stamp) return;   // 期间又点了一次：别把新状态擦掉
+    setFetchMsg("", "");
+  }, ms);
+}
+
+/* 轮询直到这一轮收工（也管 launchd 定时那轮），再重读数据 */
+async function watchRefresh(){
+  if (S.fetch.polling) return;
+  S.fetch.polling = true;
+  S.fetch.running = true;
+  paintFetch();
+  const t0 = Date.now();
+  let failed = false;
+  try {
+    while (Date.now() - t0 < FETCH_MAX_MS){
+      await new Promise(r => setTimeout(r, FETCH_POLL_MS));
+      let st;
+      try { st = await api("/api/refresh"); }
+      catch(e){ continue; }                 // 服务端一时没答上：下一轮再看
+      if (!st.running){ failed = !!st.failed; break; }
+    }
+  } finally {
+    S.fetch.polling = false;
+    S.fetch.running = false;
+  }
+  let added = 0;
+  let ok = true;
+  try { added = await reloadData(); } catch(err){ ok = false; }
+  if (!ok){
+    setFetchMsg("数据没读到，稍后手动刷新页面", "err");
+    fMsgFadeOut(6000);
+  } else if (failed){
+    setFetchMsg("这一轮没抓成，原因写在 logs/fetch.log", "err");
+    fMsgFadeOut(12000);
+  } else if (S.mode === "deals"){
+    S.animate = true;
+    rerenderActiveDeals();
+    setFetchMsg("刚刚更新", "done");
+    fMsgFadeOut(6000);
+  } else {
+    setFetchMsg("刚刚更新 · 新增 " + added + " 个", "done");
+    S.animate = true;
+    if (S.view === "home") renderHome(); else render();
+    fMsgFadeOut(6000);
+  }
+}
+
+async function startRefresh(){
+  if (S.fetch.running) return;
+  S.fetch.running = true;
+  setFetchMsg("正在抓取…", "run");
+  try {
+    await api("/api/refresh", {});
+  } catch (err){
+    S.fetch.running = false;
+    setFetchMsg("抓取没起来：" + err.message, "err");
+    fMsgFadeOut(5000);
+    return;
+  }
+  watchRefresh();
+}
+
+/* 打开页面时先问一句：是不是已经有一轮在跑（比如 launchd 刚起的），是就接着看 */
+async function syncRefreshOnBoot(){
+  let st;
+  try { st = await api("/api/refresh"); } catch(e){ return; }
+  if (st && st.running){
+    setFetchMsg("正在抓取…", "run");   // 刷新页面接上正在跑的那一轮，文字也要在
+    watchRefresh();
+  }
+}
+
+/* ---------------------------------------------------------------- 路由 */
+function currentRoute(){
+  const raw = location.hash.replace(/^#\/?/, "");
+  if (raw === "deals" || raw.startsWith("deals/")){
+    const rest = raw.slice(5).replace(/^\/+/, "");
+    if (!rest) return { name:"home", mode:"deals" };
+    if (rest === "search") return { name:"search", mode:"deals" };
+    if (rest === "favorites") return { name:"favorites", mode:"deals" };
+    if (rest === "settings") return { name:"settings", mode:"deals" };
+    if (rest.startsWith("d/")) return { name:"detail", mode:"deals", dealId: decodeURIComponent(rest.slice(2)) };
+    return { name:"home", mode:"deals" };
+  }
+  if (!raw) return { name:"home", mode:"gh" };
+  if (raw === "search") return { name:"search", mode:"gh" };
+  if (raw === "favorites") return { name:"favorites", mode:"gh" };
+  if (raw === "settings") return { name:"settings", mode:"gh" };
+  if (raw.startsWith("r/")) return { name:"detail", mode:"gh", repo: decodeURIComponent(raw.slice(2)) };
+  return { name:"home", mode:"gh" };
+}
+
+function scrollKey(mode, view){
+  return mode + ":" + (view === "detail" ? "home" : (view || "home"));
+}
+
+function switchMode(){
+  const tab = S.view === "detail" ? S.baseView : S.view;
+  const target = S.mode === "deals" ? "gh" : "deals";
+  scrollMem[scrollKey(S.mode, tab)] = window.scrollY;
+  const y = scrollMem[scrollKey(target, tab)] || 0;
+  S.pendingScroll = { mode: target, key: scrollKey(target, tab), y,
+                      feedMin: y ? Math.ceil(y / 78) + 20 : 0 };
+  S.menuOpen = false;
+  S.dealMenuOpen = false;
+  store.write(Object.assign(store.read(), { mode: target }));
+  const path = pathFor(target, tab);
+  if (STANDALONE) location.replace(path); else location.hash = path;
+}
+
+function render(force){
+  const r = currentRoute();
+  const prevBase = S.baseView;       // 详情只是盖在列表上的一层，换页与否看底下那页
+  const prevMode = S.mode;
+  const mode = r.mode || "gh";
+  S.mode = mode;
+  if (store.read().mode !== mode) store.write(Object.assign(store.read(), { mode }));
+  if (r.name !== "detail"){ S.view = r.name; S.baseView = r.name; baseHash = location.hash || "#/"; }
+  else S.view = "detail";
+  renderTabbar();
+
+  if (r.name === "detail"){
+    if (mode === "deals"){
+      if (!viewEl.firstChild || prevMode !== "deals") renderDealsHome();
+      const targetId = resolveDealAlias(r.dealId || "");
+      if (S.currentKind !== "deal" || !S.current || dealId(S.current) !== targetId){
+        openDealDetail(r.dealId || "");
+      }
+      return;
+    }
+    if (!viewEl.firstChild || prevMode !== "gh") renderHome();   // 直接点链接进详情：底下也得有页，返回才有处可去
+    if (S.currentKind !== "gh" || !S.current || S.current.repo.toLowerCase() !== (r.repo || "").toLowerCase()){
+      openDetail(r.repo || "");
+    }
+    return;
+  }
+
+  if (detailEl.classList.contains("open") || detailEl.classList.contains("closing")) closeDetail();
+  // 发现页/搜索页从详情返回时保留列表 DOM 和行高缓存，只更新打开过的项目的收藏标记。
+  const modeChanged = prevMode !== mode;
+  const switched = prevBase !== S.baseView || !viewEl.firstChild || modeChanged;
+  const returningItem = detailItem;
+  const returningSource = detailSource;
+  const returningKind = detailKind;
+  detailItem = null;
+  detailSource = null;
+  detailKind = "";
+  if (!switched && !modeChanged && mode === "gh" && r.name === "home" && returningKind === "gh" && returningItem && returningSource === RAW &&
+      (!returningItem.manual || favOf(returningItem.repo))){
+    const href = "#/r/" + returningItem.repo;
+    const row = viewEl.querySelector('a.row[href="' + CSS.escape(href) + '"]');
+    const meta = row?.querySelector(".row-meta");
+    if (meta){
+      meta.querySelectorAll(".row-fav").forEach(node => node.remove());
+      meta.insertAdjacentHTML("beforeend", rowFavHTML(favOf(returningItem.repo)));
+    }
+    return;
+  }
+  if (!switched && !modeChanged && mode === "deals" && (r.name === "home" || r.name === "search") &&
+      returningKind === "deal" && returningItem && returningSource === DEALS){
+    const row = viewEl.querySelector('.deal-row[data-deal-id="' + CSS.escape(dealId(returningItem)) + '"]');
+    const meta = row?.querySelector(".deal-rec");
+    if (meta){
+      meta.querySelectorAll(".row-fav").forEach(node => node.remove());
+      meta.insertAdjacentHTML("beforeend", rowFavHTML(favOf(dealFavKey(returningItem))));
+    }
+    return;
+  }
+  if (force || switched) S.animate = true;
+  const pending = S.pendingScroll && S.pendingScroll.mode === S.mode &&
+    S.pendingScroll.key === scrollKey(S.mode, S.baseView) ? S.pendingScroll : null;
+  if (switched){
+    resetFeed();
+    if (pending) { if (pending.feedMin) feedMin = pending.feedMin; }
+    else window.scrollTo(0, 0);
+  }
+
+  if (S.mode === "deals"){
+    if (r.name === "home") renderDealsHome();
+    else if (r.name === "search") renderDealsSearch();
+    else if (r.name === "favorites") renderDealsFavorites();
+    else if (r.name === "settings") renderDealsSettings();
+  } else {
+    if (r.name === "home") renderHome();
+    else if (r.name === "search") renderSearch();
+    else if (r.name === "favorites") renderFavorites();
+    else if (r.name === "settings") renderSettings();
+  }
+  if (pending){
+    S.pendingScroll = null;
+    feedMin = 0;
+    requestAnimationFrame(() => window.scrollTo(0, pending.y || 0));
+  }
+}
+
+/* ---------------------------------------------------------------- 交互（委托） */
+document.addEventListener("click", (e) => {
+  if (e.target.id === "scrim"){ closeSheet(); return; }
+
+  // 排序菜单开着：点菜单和排序按钮以外的任何地方 = 只收菜单，不穿透到下面的行 / 标签
+  if (S.menuOpen && !e.target.closest(".menu") && !e.target.closest('[data-act="toggle-sort"]')){
+    e.preventDefault();
+    S.menuOpen = false;
+    renderSortMenu();
+    return;
+  }
+  if (S.dealMenuOpen && !e.target.closest(".menu") && !e.target.closest('[data-act="toggle-deal-sort"]')){
+    e.preventDefault();
+    S.dealMenuOpen = false;
+    renderDealSortMenu();
+    return;
+  }
+
+  const dealOpen = e.target.closest("[data-deal-open]");
+  if (dealOpen){
+    const wantId = dealOpen.dataset.dealOpen;
+    const it = (S.currentKind === "deal" && S.current && dealId(S.current) === wantId)
+      ? S.current : dealItems().find(x => dealId(x) === wantId);
+    const url = it && safeUrl(it.claim_url);
+    if (!url){ e.preventDefault(); toast("领取链接没写"); return; }
+    if (it.link_kind === "third_party"){
+      e.preventDefault();
+      openThirdPartySheet(it);
+    }
+    return;
+  }
+
+  const pill = e.target.closest("[data-cat]");
+  if (pill){
+    if (S.cat === pill.dataset.cat) return;
+    S.cat = pill.dataset.cat; S.animate = true; resetFeed(); renderHome();
+    window.scrollTo(0, 0);   // 换分类从第一条看起，不停在上个分类滚到的位置
+    return;
+  }
+
+  const act = e.target.closest("[data-act]");
+  if (act){
+    const a = act.dataset.act;
+    if (a === "switch-mode"){ switchMode(); return; }
+    if (a === "go-search"){
+      const path = pathFor(S.mode, "search");
+      if (STANDALONE) location.replace(path); else location.hash = path;
+      return;
+    }
+    if (a === "refresh"){ startRefresh(); return; }
+    if (a === "toggle-sort"){ S.menuOpen = !S.menuOpen; renderSortMenu(); return; }
+    if (a === "close-sort"){ S.menuOpen = false; renderSortMenu(); return; }
+    if (a === "toggle-deal-sort"){ S.dealMenuOpen = !S.dealMenuOpen; renderDealSortMenu(); return; }
+    if (a === "close-deal-sort"){ S.dealMenuOpen = false; renderDealSortMenu(); return; }
+    if (a === "clear-q"){
+      S.query = ""; S.animate = false;
+      const qi = document.getElementById("q");
+      if (qi){ qi.value = ""; updateSearchBody(); qi.focus(); } else renderSearch();
+      return;
+    }
+    if (a === "clear-deal-q"){
+      S.dealQuery = ""; S.animate = false;
+      const qi = document.getElementById("q");
+      if (qi){ qi.value = ""; updateDealsSearchBody(); qi.focus(); } else renderDealsSearch();
+      return;
+    }
+    if (a === "copy-code"){ e.preventDefault(); e.stopPropagation(); copyText(act.dataset.code || ""); return; }
+    if (a === "toggle-deal-prods"){ S.dealSettingsProdsExpanded = !S.dealSettingsProdsExpanded; renderDealsSettings(); return; }
+    if (a === "expand-deal-sources"){
+      if (S.currentKind === "deal" && S.current){
+        S.current._allSources = true;
+        const prev = dpanel.querySelector(".dbody");
+        const top = prev ? prev.scrollTop : 0;
+        dpanel.innerHTML = dealDetailHTML(S.current);
+        const body = dpanel.querySelector(".dbody");
+        if (body) body.scrollTop = top;
+        bindDetail(dealFavKey(S.current));
+      }
+      return;
+    }
+    if (a === "add-blogger"){ addBlogger(); return; }
+    if (a === "add-deal-blogger"){ addDealBlogger(); return; }
+    if (a === "add-repo"){ window.scrollTo(0, 0); addRepoSheet(); return; }   // 点 + 就回到最上，取消/收藏完也停在最上
+    if (a === "min-faves"){ editMinFaves(); return; }
+  }
+
+  const sortBtn = e.target.closest("[data-sort]");
+  if (sortBtn){ setSort(sortBtn.dataset.sort); return; }
+
+  const dealScope = e.target.closest("[data-deal-scope]");
+  if (dealScope){
+    const next = dealScope.dataset.dealScope;
+    if (S.dealScope === next) return;
+    S.dealScope = next;
+    S.animate = true;
+    const segEl = document.getElementById("dscopeseg");
+    if (segEl){
+      segEl.querySelectorAll("button[data-deal-scope]").forEach(b =>
+        b.classList.toggle("on", b.dataset.dealScope === S.dealScope));
+      placeThumb(segEl, true);
+    }
+    resetFeed();
+    paintDealsHomeBody(true, FEED_FIRST);
+    window.scrollTo(0, 0);
+    return;
+  }
+  const dealType = e.target.closest("[data-deal-type]");
+  if (dealType){
+    if (S.dealCat === dealType.dataset.dealType) return;
+    S.dealCat = dealType.dataset.dealType; S.animate = true; resetFeed();
+    paintDealsHomeBody(true, FEED_FIRST);
+    window.scrollTo(0, 0);
+    return;
+  }
+  const dealProd = e.target.closest("[data-deal-prod]");
+  if (dealProd){
+    if (S.dealProduct === dealProd.dataset.dealProd) return;
+    S.dealProduct = dealProd.dataset.dealProd; S.animate = true; resetFeed();
+    paintDealsHomeBody(true, FEED_FIRST);
+    window.scrollTo(0, 0);
+    return;
+  }
+  const dealSortBtn = e.target.closest("[data-deal-sort]");
+  if (dealSortBtn){ setDealSort(dealSortBtn.dataset.dealSort); return; }
+
+  const dealRecent = e.target.closest("[data-deal-recent]");
+  if (dealRecent){
+    S.dealQuery = dealRecent.dataset.dealRecent;
+    resetFeed();
+    window.scrollTo(0, 0);
+    S.animate = false;
+    renderDealsSearch();
+    return;
+  }
+  const dealFavFilter = e.target.closest("[data-deal-fav-filter]");
+  if (dealFavFilter){
+    S.dealFavFilter = dealFavFilter.dataset.dealFavFilter;
+    S.animate = true;
+    const segEl = document.getElementById("dfavseg");
+    if (segEl){
+      segEl.querySelectorAll("button[data-deal-fav-filter]").forEach(b =>
+        b.classList.toggle("on", b.dataset.dealFavFilter === S.dealFavFilter));
+      placeThumb(segEl, true);
+    }
+    renderDealsFavBody();
+    return;
+  }
+  const dealProdSwitch = e.target.closest("[data-deal-product]");
+  if (dealProdSwitch){
+    const name = dealProdSwitch.dataset.dealProduct;
+    const cur = dealSettings();
+    const prods = Object.assign({}, cur.products);
+    prods[name] = !(cur.products[name] !== false);
+    saveDealsSettings({ products: prods }).then(renderDealsSettings);
+    return;
+  }
+  const dealSetting = e.target.closest("[data-deal-setting]");
+  if (dealSetting){
+    const key = dealSetting.dataset.dealSetting;
+    if (key === "show_expired"){
+      const cur = dealSettings();
+      saveDealsSettings({ show_expired: !cur.show_expired }).then(renderDealsSettings);
+    }
+    return;
+  }
+  const dealBlogger = e.target.closest("[data-deal-blogger]");
+  if (dealBlogger){
+    const handle = dealBlogger.dataset.dealBlogger;
+    const cur = dealSettings();
+    const rows = cur.bloggers.map(b =>
+      String(b.handle).toLowerCase() === handle.toLowerCase()
+        ? Object.assign({}, b, { enabled: b.enabled === false }) : b);
+    saveDealsSettings({ bloggers: rows }).then(renderDealsSettings);
+    return;
+  }
+  const dealBloggerDel = e.target.closest("[data-del-deal-blogger]");
+  if (dealBloggerDel){ removeDealBlogger(dealBloggerDel.dataset.delDealBlogger); return; }
+
+  const swipeDel = e.target.closest("[data-del-blogger]");
+  if (swipeDel){ removeBlogger(swipeDel.dataset.delBlogger); return; }
+
+  const ffilter = e.target.closest("[data-fav-filter]");
+  if (ffilter){
+    S.favFilter = ffilter.dataset.favFilter;
+    S.animate = true;
+    // 只换下面那一段列表，头部不重建：分段控件的滑块才能真的滑过去，
+    // 而不是整个页面闪一下重排
+    const segEl = document.getElementById("favseg");
+    if (segEl){
+      segEl.querySelectorAll("button[data-fav-filter]").forEach(b =>
+        b.classList.toggle("on", b.dataset.favFilter === S.favFilter));
+      placeThumb(segEl, true);
+    }
+    renderFavBody();
+    return;
+  }
+
+  const recent = e.target.closest("[data-recent]");
+  if (recent){
+    S.query = recent.dataset.recent;
+    resetFeed();
+    window.scrollTo(0, 0);
+    S.animate = false;
+    renderSearch();
+    return;
+  }
+
+  // 在搜索结果里点开一个项目/优惠 = 一次有意义的搜索，记进历史
+  const hit = e.target.closest("a.row, a.row-cover");
+  if (hit && S.view === "search"){
+    if (S.mode === "deals" && S.dealQuery.trim()) saveDealRecent(S.dealQuery);
+    else if (S.mode !== "deals" && S.query.trim()) saveRecent(S.query);
+  }
+
+  const lang = e.target.closest("[data-lang]");
+  if (lang){
+    saveState({ settings: { language: lang.dataset.lang } });
+    renderSettings();
+    return;
+  }
+
+  const blogger = e.target.closest("[data-blogger]");
+  if (blogger){
+    const handle = blogger.dataset.blogger;
+    const bloggers = (S.state.settings.bloggers || []).map(b =>
+      String(b.handle).toLowerCase() === handle.toLowerCase() ? Object.assign({}, b, { enabled: !b.enabled }) : b);
+    saveState({ settings: { bloggers } });
+    renderSettings();
+    return;
+  }
+
+  const setting = e.target.closest("[data-setting]");
+  if (setting){
+    const key = setting.dataset.setting;
+    const val = !(S.state.settings[key]);
+    saveState({ settings: { [key]: val } });
+    renderSettings();
+    return;
+  }
+});
+
+function addBlogger(){
+  openSheet(
+    '<h3>添加博主</h3>' +
+    '<p class="st">填 X 账号，不带 @ 也行。加进来之后，这位推荐的仓库会单独走一路。</p>' +
+    '<div class="field"><input id="blogger-handle" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example_user" aria-label="X 账号" enterkeyhint="done"></div>' +
+    '<div class="sheet-err" role="alert" hidden></div>' +
+    '<div class="sheet-row">' +
+      '<button class="sheet-btn ghost" data-sheet="cancel">取消</button>' +
+      '<button class="sheet-btn go" data-sheet="ok" disabled>添加</button>' +
+    '</div>',
+    { onMount(root){
+        const input = root.querySelector("#blogger-handle");
+        const okBtn = root.querySelector('[data-sheet="ok"]');
+        const handleOf = () => input.value.trim().replace(/^@/, "");
+        const valid = () => /^[A-Za-z0-9_]{1,15}$/.test(handleOf());
+        const errEl = root.querySelector(".sheet-err");
+        const showErr = (msg) => { errEl.textContent = msg || ""; errEl.hidden = !msg; };   // 键盘盖住了 toast 的位置，错误写在弹层里
+        const sync = () => { okBtn.disabled = !valid(); showErr(""); };
+        let busy = false;
+        const submit = async () => {
+          if (busy) return;
+          const handle = handleOf();
+          if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return;
+          busy = true;
+          okBtn.disabled = true;
+          okBtn.textContent = "添加中…";
+          try {
+            S.state = await api("/api/blogger", { handle });
+            closeSheet();
+            renderSettings();
+            toast("已添加 @" + handle);
+          } catch (err){
+            busy = false;
+            okBtn.textContent = "添加";
+            sync();
+            showErr("添加失败：" + err.message + "，再试一次");
+          }
+        };
+        input.addEventListener("input", sync);
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter"){ e.preventDefault(); if (valid()) submit(); }
+        });
+        okBtn.addEventListener("click", submit);
+        root.querySelector('[data-sheet="cancel"]').addEventListener("click", () => closeSheet());
+        sync();
+        input.focus();
+        try { input.setSelectionRange(0, 0); } catch(e){}
+      }
+    });
+}
+
+function editMinFaves(){
+  const cur = (S.state.settings && S.state.settings.min_faves) || 0;
+  openSheet(
+    '<h3>最少点赞</h3>' +
+    '<p class="st">只显示点赞不少于这个数的项目；订阅博主推荐的不受限制，0 就全显示。只影响页面，不影响抓取。</p>' +
+    '<div class="field"><input id="min-faves" type="text" inputmode="numeric" autocomplete="off" value="' + esc(String(cur)) + '" aria-label="最少点赞数"></div>' +
+    '<div class="sheet-err" role="alert" hidden></div>' +
+    '<div class="sheet-row">' +
+      '<button class="sheet-btn ghost" data-sheet="cancel">取消</button>' +
+      '<button class="sheet-btn go" data-sheet="ok">保存</button>' +
+    '</div>',
+    { onMount(root){
+        const input = root.querySelector("#min-faves");
+        const errEl = root.querySelector(".sheet-err");
+        input.addEventListener("input", () => { errEl.hidden = true; });
+        const apply = async () => {
+          const n = /^\s*\d+\s*$/.test(input.value) ? parseInt(input.value, 10) : NaN;
+          if (!isFinite(n)){ errEl.textContent = "要一个 0 以上的整数"; errEl.hidden = false; return; }
+          closeSheet();
+          await saveState({ settings: { min_faves: n } });
+          renderSettings();
+        };
+        root.querySelector('[data-sheet="ok"]').addEventListener("click", apply);
+        root.querySelector('[data-sheet="cancel"]').addEventListener("click", () => closeSheet());
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter"){ e.preventDefault(); apply(); }
+        });
+        input.focus();
+        try { input.select(); } catch(e){}
+      }
+    });
+}
+
+window.addEventListener("hashchange", () => {
+  navigated = true;
+  S.menuOpen = false;
+  S.dealMenuOpen = false;
+  render(false);
+});
+window.addEventListener("scroll", () => {
+  if (S.view === "detail") return;
+  scrollMem[scrollKey(S.mode, S.view || S.baseView)] = window.scrollY;
+}, { passive:true });
+window.addEventListener("resize", () => {
+  ["dscopeseg", "favseg", "dfavseg"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) placeThumb(el, false);
+  });
+}, { passive:true });
+
+/* ---------------------------------------------------------------- 启动 */
+(async function boot(){
+  const savedMode = store.read().mode;
+  if ((!location.hash || location.hash === "#") && savedMode === "deals"){
+    try { location.replace("#/deals"); } catch (e){}
+  }
+  renderTabbar();
+  let loaded = null;
+  let dealsLoaded = null;
+  const cached = store.read().indexed;
+  try {
+    const [firstLoad, state, firstDeals] = await Promise.all([
+      loadIndex(cached ? "cached" : "net"),
+      api("/api/state").catch(() => null),
+      loadDeals(cached ? "cached" : "net"),
+    ]);
+    loaded = firstLoad;
+    dealsLoaded = firstDeals;
+    const data = loaded.data;
+    S.data = data;
+    RAW = data;
+    if (state) S.state = state;
+    else {
+      const local = store.read();
+      S.state = {
+        favorites: local.favorites || {},
+        settings: Object.assign({ bloggers: [], min_faves: 0, language: "zh" }, local.settings || {}),
+      };
+    }
+    applyManual();   // 手动收藏的项目（不在 data.json 里）也拼进来
+  } catch (e){
+    viewEl.innerHTML = '<div class="wrap empty"><b>数据没加载出来</b>先跑一次 python3 fetch.py，再刷新</div>';
+    return;
+  }
+  render(true);
+  if (!loaded.legacy){
+    store.write(Object.assign(store.read(), { indexed: true }));
+    if (cached) refreshIndex(loaded);      // 缓存先画，后台问一句有没有新的
+  }
+  if (dealsLoaded && !dealsLoaded.legacy && cached) refreshDealsIndex(dealsLoaded);
+  syncRefreshOnBoot();   // 已经有一轮在跑（launchd 定时轮）就把转圈状态接上
+})();
+
+/* 回车提交搜索 = 记一条历史 */
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target && e.target.id === "q"){
+    if (S.mode === "deals"){
+      S.dealQuery = e.target.value;
+      saveDealRecent(S.dealQuery);
+      e.target.blur();
+      S.animate = false;
+      renderDealsSearch();
+    } else {
+      saveRecent(e.target.value);
+      e.target.blur();
+      S.animate = false;
+      renderSearch();
+    }
+  }
+  if (e.key === "Escape"){
+    if (sheetOpen){ closeSheet(); return; }
+    if (S.dealMenuOpen){ S.dealMenuOpen = false; renderDealSortMenu(); return; }
+    if (S.menuOpen){ S.menuOpen = false; renderSortMenu(); return; }
+    if (dState === "open") goBack();
+  }
+});
+</script>
+</body>
+</html>

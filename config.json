@@ -1,0 +1,62 @@
+{
+  "min_faves": 0,
+  "language": "zh",
+  "bloggers": [],
+  "discord_push": false,
+  "auto_update": true,
+  "utc_offset_hours": 9,
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) gh-radar/1.0",
+  "sources": {
+    "x": false,
+    "navnook": true,
+    "dimeradar": true,
+    "smzdm": false,
+    "tokenpromos": true,
+    "kiro-changelog": true,
+    "github-changelog": true,
+    "claude-changelog": true,
+    "codex-changelog": true,
+    "opencode-zen": true,
+    "aigazz": true,
+    "tokendianping": true,
+    "awesome-free-ai-coding": true,
+    "pencilai": true,
+    "aifree": true,
+    "v2ex": true,
+    "hn": true
+  },
+  "x": {
+    "command": [],
+    "grok_command": [],
+    "grok_question": "搜索 X 上过去 3 小时内用中文推荐 GitHub 开源项目的推文，列出推文链接",
+    "shortlink_keywords": "(开源 OR github OR GitHub OR 仓库 OR 项目地址)",
+    "deal_queries": [
+      "promoCode AI",
+      "promo_campaign AI",
+      "(ChatGPT OR Claude) (优惠码 OR 首月0 OR 首月免费 OR 白嫖 OR 免费试用)",
+      "(ChatGPT Business OR ChatGPT Team) (免费 OR 首月 OR 席位 OR 试用)",
+      "(Cursor OR Kiro OR Copilot OR ZCode OR Windsurf) (优惠 OR 免费 OR 优惠码 OR 试用 OR 学生)",
+      "(API OR token OR 额度 OR 赠金) (免费 OR 领取 OR 赠送) AI",
+      "(Claude OR OpenAI OR Gemini OR DeepSeek OR Qwen) (免费额度 OR 赠金 OR 学生 OR 开源)",
+      "(免费模型 OR 限时免费 OR 额度重置 OR 额度翻倍) AI",
+      "(free trial OR claim offer OR free credits OR promo code) (AI OR ChatGPT OR Claude OR Cursor)",
+      "Claude 免费 试用 优惠",
+      "Cursor 优惠 免费 额度",
+      "云厂商 赠金 AI 免费额度",
+      "编程工具 羊毛 免费 学生 开源 福利"
+    ]
+  },
+  "hn_queries": [
+    "free API credits AI",
+    "AI promo code",
+    "free trial ChatGPT Claude",
+    "free credits AI startup"
+  ],
+  "smzdm_issues": [
+    "https://post.smzdm.com/p/am99em64/",
+    "https://post.smzdm.com/p/ad7oe3qz/"
+  ],
+  "ai": {
+    "extra_body": {}
+  }
+}
